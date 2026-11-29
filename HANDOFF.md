@@ -1,17 +1,32 @@
 # 渡口 Ferry · 项目交接文档
 
 > 写给接手的新对话。读完这份，你应该能在不看历史聊天记录的情况下继续推进。
-> 最后更新：2026-11-28 23:10（S2-C 全部完成并提交，下一步是 S3）
+> 最后更新：2026-11-29（S3 模拟面试改造完成并通过端到端复测 23/23；代码未提交、未推远端）
 
 ---
 
 ## 0. 五句话确认状态
 
-- **阶段**：S2 全部完成并提交（3 个 commit 在本地 `main`，**未推远端**），下一步 S3。
-- **已完成**：S0→S2-C。智能助教做成两种范式（学习答疑生成式、岗位咨询 RAG），岗位语料 50 条，评测 10/10 / 5/5 / 6/6。
-- **下一步**：S3 模拟面试改造（现在还是前端固定 5 题 + 后端计数，**不是 AI**）。
-- **阻塞项**：无。四个容器在跑且 healthy，`docker compose up -d` 即可恢复环境。
-- **不能做**：不改技术栈（第三节已定死）；不把「模拟面试」宣传成 AI 评分（它还不是）；不删 `docs/`（历史材料留着对照）；不代做 git 推送（推远端由作者决定）。
+- **阶段**：S3 模拟面试改造**已完成并通过端到端复测 23/23**。所有 S3 改动仍在工作区，**未 commit、未 push**。
+- **已完成**：S0→S3。后端面试链路（18 表 / 增量迁移 / 出题 / 追问 / 评分 / 报告 / 状态机）与前端（会话页 / 报告页 / 我的面试 / 企业端与投递页脱钩）。设计与验收文档在 `docs/s3/`，复测脚本 `test/s3/qa_retest.py`。
+- **下一步**：`git commit`（Conventional Commits + 中文正文）与推远端由作者决定；之后进 S4 质量（后端零单测、慢 SQL、Redis 缓存、压测对比）。
+- **阻塞项**：无。四个容器 healthy；面试出题与评分用 `THUDM/GLM-4-9B-0414`，助教仍用 Qwen2.5-7B（A18 留档 10/10 / 5/5 / 6/6）。测试会话已清理，仅剩 4 条种子/历史记录。
+- **不能做**：不改技术栈（第三节已定死）；**不把练习分当招聘评价**（分数只给学员自己看，招聘方接口已不返回 `interview*`）；不删 `docs/`；不代做 git 推送。
+
+---
+
+## 0.1 新对话开工三步
+
+1. **读**：§0 → §三 技术栈 → §七 下一步 → §八 已知问题。S3 的细节在 `docs/s3/`，不必先读全文。
+2. **跑**：
+   ```bash
+   docker compose up -d --wait
+   python test/s3/qa_retest.py
+   ```
+   期望 `=== 汇总 PASS 23 / 23 ===`，约 90 秒。脚本会打印新建的 `interviewId`，跑完按 id 删除测试记录；`ai_interview` 的 1~4 是种子/历史，**不要动**。
+3. **做**：先决定 S3 是否 commit / push（§7.1 有建议拆分），再进 S4。**S3 已验收，不要重做。**
+
+> 环境基线（2026-11-29 实测）：4 容器 healthy；18 表 / 26 外键 / 35 CHECK / 71 索引；`user` 8 条、`ai_interview` 4 条、`ai_interview_turn` 0 条。
 
 ---
 
@@ -42,11 +57,11 @@
 | S2-A | Redis Stack + Spring AI + 知识库两张表 | ✅ 已推送 |
 | S2-B | 37 章正文生成 + 分块向量化入库（**165 块**） | ✅ 已推送 |
 | S2-C | 智能助教：学习答疑（生成式）+ 岗位咨询（RAG，含引用）+ 前端 | ✅ 已提交（3 个 commit） |
-| S3 | 模拟面试改造（接 LLM 动态出题） | ⏳ 待做 |
+| S3 | 模拟面试改造成练习工具（动态出题 / 追问 / rubric 证据报告 / 与投递解耦） | ✅ 完成（复测 23/23） |
 | S4 | JUnit 单测、慢 SQL、Redis 缓存、压测对比 | ⏳ 待做 |
 | S5 | README 精修、演示 GIF、GitHub Actions | ⏳ 待做 |
 
-**提交记录**（S2-C 三个提交都在本地 `main`，**未推远端**）：
+**提交记录**（S2-C 三个提交在本地 `main`，**未推远端**；**S3 尚未 commit，32 项改动在工作区**，拆分建议见 §7.1）：
 
 ```
 95172dc feat(assistant): 岗位关键词配置化 + 每日同步任务 + 答疑支持长上下文追问
@@ -73,7 +88,7 @@ b9b10f7 chore: 重组为 monorepo 并完成 S0 止血
 |---|---|
 | 后端 | Java **21**、Spring Boot 3.3.4、MyBatis-Plus 3.5.8、Maven |
 | 前端 | Vue 3.4（script setup）、Vite 5、Pinia、Vue Router 4 |
-| 数据库 | MySQL 8.0，**17 张表** / 24 外键 / 26 CHECK / 43+ 索引 |
+| 数据库 | MySQL 8.0，**18 张表** / 26 外键 / 35 CHECK / 71 索引（S3 新增 `ai_interview_turn`） |
 | 向量库 | Redis Stack（`redis/redis-stack-server`），索引 `ferry-knowledge`，dim=1024 HNSW COSINE |
 | AI | Spring AI **1.0.0** + 硅基流动 |
 | 部署 | Docker Compose（4 容器：mysql / redis / backend / frontend） |
@@ -86,7 +101,10 @@ b9b10f7 chore: 重组为 monorepo 并完成 S0 止血
 | 向量 | `BAAI/bge-m3` | 1024 维，11 tokens/短句 |
 | 对话（当前） | `Qwen/Qwen2.5-7B-Instruct` | 非推理模型，首字 2~4s；答案质量主要取决于检索，生成侧只需忠实转述 |
 | 对话（备选） | `XingChenAGI/Xing4.0-29B` | 质量更好但极慢（62s/章）；**推理模型，max_tokens 须 ≥3000** |
+| 面试出题与评分 | `THUDM/GLM-4-9B-0414` | 非推理模型；出题 ~4.7s、评分好答案 ~5.9s / 差答案 ~3.2s，JSON 与 evidence 子串校验都稳 |
 | 重排 | `BAAI/bge-reranker-v2-m3` | 相关 0.99 / 相邻话题 0.1~0.35 / 无关 0.002，兼作拒答阈值 |
+
+**面试模型为什么不是 Qwen3-8B**：它默认走思考模式，实测 40s 超时；必须传 `enable_thinking:false` 才是 ~3s，而 Spring AI 1.0 的 `OpenAiChatOptions` 没有 `extraBody`，这个参数传不进去。`ferry.ai.interview.chat-model` 与 `grade-model` 独立于助教的 `ferry.ai.chat-model`，换面试模型不影响 A18 基线。
 
 平台：**硅基流动主站** `https://api.siliconflow.cn`（不是 TokenPlus）。Key 在 `.env` 的 `SILICONFLOW_API_KEY`，已实名认证。
 
@@ -264,7 +282,7 @@ S2-C 做成**异步 + 内存态进度**（`KnowledgeRebuildJob`），接口立�
 客户端字符集默认 latin1，中文会「latin1 解释 → utf8mb4 存储」双重编码（同第 3 条坑）。
 **这个文件现在也走 initdb，漏了这行会导致全新环境里中文全是乱码。**
 
-已实测：用独立临时容器挂三个 SQL 走一遍 initdb，结果 17 张表 / 50 岗位 / 9 家公司 /
+已实测（S2 时点，S3 新增 `ai_interview_turn` 后为 18 张表）：用独立临时容器挂三个 SQL 走一遍 initdb，结果 17 张表 / 50 岗位 / 9 家公司 /
 37 篇知识文档 / 8 个账号，中文全部正常——「一条命令跑起来」这条 README 承诺成立。
 
 > 顺带记一个 Git Bash 的坑：手工 `docker run -v <host>:<container>` 时，
@@ -331,6 +349,34 @@ sessionStorage，切页面回来还能接着问。
 **教训**：参数校验的上限要跟真实数据对齐。1000 字这个数字看起来「很宽松」，
 但助教的正常输出就在 600~1700 字之间，等于给最常用的功能埋了一颗必炸的雷。
 加限制前先问一句：这个字段的**正常值域**是多少？
+
+### 19. 评分超时 + 「失败即终态」+ 失败比例守门，三者叠起来会让学员白答一场
+
+S3 首轮验收 8 场面试、17 次 `POST /report` 全部拿不到报告。链路是：
+`grade-timeout-ms=6000` 贴着 GLM 完整评分实测的 6.19s → 大量超时 →
+`grade_status=2` 且 `needsGrading()` 只认 0（永不补评）→
+报告守门 `failed*3 > answered` 拒绝写报告 → 之后 `total=0` 无事可补，重试几次都一样。
+
+**修法不是调超时，是拆掉「拒绝生成」这条规则**：模型抖动不能让用户拿不到报告。
+现在任何失败比例都生成报告，失败轮次不计三维分、卡片标注「本题评估未完成」，
+报告标 `incomplete="grade_incomplete"`；`needsGrading` 认 0 与 2，保留重试机会。
+超时也放宽到 10s / 补评 15s。复测报告一次生成（0.06s，`meta.total=0`）。
+
+### 20. 提示词里只给一条 verdict 示例，模型就真的只判一条
+
+评分 schema 的示例写了 `verdicts:[{code:"1",...}]`，7B 模型照抄，只回第一条考察点，
+其余按 miss 算，好答案被打 40 分。改成「verdicts 必须恰好 N 条、code 与考察点一一对应」后，
+同题好答案 100/100/100、差答案 0/0/0。**示例的形状就是契约**，别指望模型脑补。
+同源问题：`missing` 本来服务端就能从 rubric + verdicts 推导，让模型复述只是白占 80 token；
+`reason` 全代码库无读取点，却要每个考察点多写 20 字。输出预算要按「谁真的会读」来定。
+
+### 21. 空 Key 时应用根本起不来，备用题库等于摆设
+
+`SILICONFLOW_API_KEY: ${SILICONFLOW_API_KEY:-}` 会在 Key 为空时让
+`OpenAiChatAutoConfiguration` 抛 `OpenAI API key must be set`，容器反复 restarting——
+而降级逻辑只在「调用失败」时生效，根本走不到。改成 `${SILICONFLOW_API_KEY:-sk-placeholder}`，
+空 Key 也能启动，调用 401 后走备用题库。实测 `fallbackUsed=true`、题干正常。
+**兜底要覆盖「没资格启动」，不只是「启动后调用失败」**。
 
 ## 六、目录结构
 
@@ -418,22 +464,46 @@ python scripts/eval_assistant.py
 
 ### 之后（新对话从这里接手）
 
-**S3 模拟面试**（建议下一步做，它是简历上第二个能讲的东西）
-- 现状是假的：前端 5 道固定题、后端按已答题数计分，没有任何模型参与。README 已如实声明「不是 AI 评分」。
-- 目标：LLM 基于「简历 + 目标岗位」动态出题 → 多轮追问 → 结构化评分（维度分 + 评语 + 改进建议）。
-- 现成可复用的东西：`AssistantServiceImpl` 的 SSE 推流、`JobCriteria`/`JobQueryParser`（可按岗位定向出题）、
-  `scripts/eval_assistant.py` 的评测思路（面试题也能做黄金集）。
-- 注意：评分是最容易「看起来专业、实际瞎给分」的地方，别用一句「请打分」了事，
-  要定义维度（技术准确度 / 表达结构 / 岗位匹配度）并给每条分数附证据。
+> **下一步是 S4。S3 已于 2026-11-29 完成并通过 23/23 复测；先按 §7.1 提交，再进 §7.2，不要重做 S3。**
 
-**S4 质量**
+### 7.1 先做：提交 S3（32 项改动，未 commit）
+
+建议拆 3 个 commit（Conventional Commits + 中文正文）：
+
+1. `feat(interview): 后端面试链路（18 表迁移 / 出题 / 追问 / 评分 / 报告 / 状态机）`
+   范围：`backend/src/main/java/seb/interview/`、`entity/AiInterviewTurn`、`mapper/AiInterviewTurnMapper`、`db/migration/s3-interview.sql`、`schema.sql`、`data.sql`、`application.properties`、`docker-compose.yml`、`config/interview-fallback-questions.json`；删除 `AiInterviewSubmitDTO` 与 `JobController/JobService/JobServiceImpl` 的旧面试接口。
+2. `feat(interview): 前端会话页 / 报告页 / 我的面试，企业端与投递页脱钩`
+   范围：`frontend/src/views/interview/`、`components/InterviewStartDialog.vue`、`api/interview.js`、`utils/sse.js`，以及 `views/job/*` 中撤掉面试信息的部分。
+3. `docs(s3): PRD / 架构 / 验收报告与复测脚本`
+   范围：`docs/s3/`、`test/s3/`、`README.md`、`HANDOFF.md`。
+
+提交前固定检查（三条都要有输出）：
+```bash
+cd backend && mvn -DskipTests package
+cd frontend && npm run build
+python test/s3/qa_retest.py     # 期望 PASS 23 / 23
+```
+**commit 与 push 由作者执行**，AI 不代做。
+
+### 7.2 下一步：S4 质量
 - 后端零单测（196 条都在 pytest 侧）。优先补：`JobQueryParser` 的条件解析、`KnowledgeRetrievalServiceImpl` 的预算裁剪与去重、
   `AssistantServiceImpl.toMessages` 的历史裁剪——这三处都是纯函数/易测逻辑，且都出过 bug。
 - 慢 SQL、Redis 缓存、虚拟线程压测对比（JMeter 脚本在 `test/perf_tests`）。
 
-**S5 展示**
+### 7.3 再之后：S5 展示
+
 - README 精修（现在的「两种问答范式」那节是全文最值钱的部分，可以再补一张截图）、演示 GIF、GitHub Actions CI。
-- **三个 commit 还没推远端**，新对话第一件事可以是 `git push`。
+- **S2-C 的 3 个 commit 与 S3 的全部改动都还没推远端**（S3 甚至还没 commit）；是否提交与 push 由作者决定。
+
+### 7.4 刚完成：S3 模拟面试（复测 23/23，不要重做）
+
+- 改造成练习工具：岗位 JD + 简历要点动态出题、一次一题 SSE、短答案/全 miss 触发追问、结束才出报告。
+- 评分的定义是「出题时就定好 3~4 个考察点」，评分时逐点判 hit/partial/miss 并**引用回答原句**，
+  三维分（技术 50% / 表达 25% / 匹配 25%）由权重算出而非模型自由心证——这是全文最值得讲的一段。
+- 练习与投递解耦：企业端接口不再返回 `interview*`，学员投递页整块撤掉面试信息；报告里的分数招聘方看不到。
+- 文档：`docs/s3/prd.md`（含 §0 实施期决策变更）、`docs/s3/architecture.md`、`docs/s3/qa-report.md`；
+  复测脚本 `test/s3/qa_retest.py`。新增第 18 张表 `ai_interview_turn`，迁移脚本 `db/migration/s3-interview.sql` 可重复执行。
+- 实施期踩过的坑（详见 §五 第 19~21 条）：6s 评分超时贴线、失败比例守门导致死锁、7B 在短答案上 JSON 崩、备用题库与空 Key 启动。
 
 ---
 
@@ -454,6 +524,11 @@ python scripts/eval_assistant.py
 | 岗位定时同步没有补偿：03:00 容器没在跑就跳过当天 | 低 | 手工调 `POST /api/admin/knowledge/sync-jobs` 即可；后续可加启动时补跑 |
 | 会话只存在当前标签页（sessionStorage），关掉就没了 | 低 | 刻意如此：共享电脑上不该留下对话记录。要跨会话保存得改成服务端会话 |
 | `docs/` 里是旧项目名文档，未改写 | 低 | README 已说明来源 |
+| S3：`answer` 接口实测 4.95~7.81s，超过 PRD 原「P95 ≤6s」目标 | 低 | 为换取可靠性把评分超时放宽到 10s；同步评分含模型调用，慢是模型侧不是代码侧 |
+| S3：`grade_incomplete` 报告点「重新生成」会走 cached 幂等回放，不触发重评 | 低 | 要完整评估需重新练习一场；后续可加 `force=true` 让报告退回 status=1 重补评 |
+| S3：`InterviewLockRegistry` 是单机内存锁 | 低 | 当前单 backend 实例成立；多副本部署要换分布式锁 |
+| S3：浏览器交互自动化未验（点按钮、断线恢复 UI、进度条） | 低 | 按第 17 条坑禁用 CDP；功能由接口层断言覆盖，UI 需人工过一遍 |
+| S3：评分与助教共用硅基流动免费额度，模型变慢时会有轮次延后 | 低 | 已有 `grade_incomplete` 兜底，不会白答一场；额度波动只影响完整性 |
 
 **关于 admin 登不上（已解决）**：早期发现库里的 admin 哈希与 `data.sql` 那份不一致，
 是某个旧数据卷被单独改过口令、没回写种子文件（正是第 7 条坑）。
@@ -485,7 +560,7 @@ python scripts/eval_assistant.py
 
 | 想改什么 | 看哪里 |
 |---|---|
-| 建表/改表 | `backend/src/main/resources/db/schema.sql`（17 表，DROP 顺序是子→父逆序） |
+| 建表/改表 | `backend/src/main/resources/db/schema.sql`（18 表，`ai_interview_turn` 必须先于 `ai_interview` 被 DROP） |
 | 种子数据 | `backend/src/main/resources/db/data.sql`（8 账号，口令 123456） |
 | 知识库内容 | `backend/src/main/resources/db/knowledge_seed.sql`（37 章，LLM 生成） |
 | AI 配置 | `application.properties` 的 `spring.ai.*` 与 `ferry.ai.*` 段 |
@@ -499,3 +574,9 @@ python scripts/eval_assistant.py
 | 容器编排 | `docker-compose.yml`（4 服务，注意 redis 用 REDIS_ARGS） |
 | 前端反代 | `frontend/nginx.conf`（动态 DNS，别改回静态） |
 | 接口约定 | `seb/controller/*.java` + 前端 `src/api/*.js` |
+| S3 面试链路 | `seb/interview/`（Controller / Service / 提示词 / 评分 / 报告 / 状态机），`application.properties` 的 `ferry.ai.interview.*` |
+| S3 建表与迁移 | `db/migration/s3-interview.sql`（可重复执行）、`schema.sql` 的 15-b 表 |
+| S3 备用题库 | `config/interview-fallback-questions.json`（4 主题×2 题 + 3 追问模板，启动时校验） |
+| S3 前端 | `views/interview/*`、`components/InterviewStartDialog.vue`、`api/interview.js`、`utils/sse.js` |
+| S3 需求/设计/验收 | `docs/s3/prd.md`、`docs/s3/architecture.md`、`docs/s3/qa-report.md` |
+| S3 复测脚本 | `test/s3/qa_retest.py`（23 条断言，先 `docker compose up -d --build`） |
