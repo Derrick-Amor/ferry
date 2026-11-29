@@ -190,7 +190,8 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalService 
      * @param hits 已按相关度降序的命中
      * @return 去重后的命中
      */
-    private List<ChunkHit> dedupeByJob(List<ChunkHit> hits) {
+    // 包级可见：纯函数，单测直接调用（同 jobId 两块都命中会让引用列表出现两次）
+    List<ChunkHit> dedupeByJob(List<ChunkHit> hits) {
         List<ChunkHit> kept = new ArrayList<>(hits.size());
         Set<Long> seenJobs = new HashSet<>();
         for (ChunkHit hit : hits) {
@@ -218,7 +219,8 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalService 
      * @param criteria 硬条件
      * @return 过滤后的命中块
      */
-    private List<ChunkHit> filterByCriteria(List<ChunkHit> hits, JobCriteria criteria) {
+    // 包级可见：单测注入 mock JobMapper 直接验证「条件命中即答、不命中即丢弃」
+    List<ChunkHit> filterByCriteria(List<ChunkHit> hits, JobCriteria criteria) {
         List<Long> jobIds = hits.stream()
                 .map(ChunkHit::getJobId)
                 .filter(Objects::nonNull)

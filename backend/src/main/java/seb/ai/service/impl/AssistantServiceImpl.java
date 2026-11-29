@@ -320,7 +320,9 @@ public class AssistantServiceImpl implements AssistantService {
      *                       而学习答疑里的方括号可能是代码（arr[1]），不能动。
      * @return 消息列表
      */
-    private List<Message> toMessages(List<AssistantChatDTO.Turn> history, boolean stripCitations) {
+    // 包级可见：纯函数，单测直接调用。历史裁剪出过 bug（HANDOFF §18），
+    // 用反射去测反而会把断言绑在方法名上，改名时静默失效。
+    List<Message> toMessages(List<AssistantChatDTO.Turn> history, boolean stripCitations) {
         List<Message> messages = new ArrayList<>();
         if (history == null || history.isEmpty()) {
             return messages;

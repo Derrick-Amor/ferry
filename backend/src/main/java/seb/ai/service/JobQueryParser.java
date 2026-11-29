@@ -81,6 +81,22 @@ public class JobQueryParser {
         if (now - cachedAt < CITY_CACHE_MS && !cachedCities.isEmpty()) {
             return cachedCities;
         }
+        List<String> cities = loadCities();
+        cachedCities = cities;
+        cachedAt = now;
+        return cities;
+    }
+
+    /**
+     * 真正去库里取城市。
+     *
+     * <p>拆出来是为了可测：缓存逻辑（多久失效、空结果要不要缓存）是纯逻辑，
+     * 取数是 MyBatis 的事。混在一起时，单测要么拉起整个 MP 的 lambda 缓存
+     * （{@code can not find lambda cache for this entity}），要么只能测个寂寞。
+     *
+     * @return 去重后的城市名；无在架岗位时为空列表
+     */
+    List<String> loadCities() {
         List<Job> jobs = jobMapper.selectList(new LambdaQueryWrapper<Job>()
                 .select(Job::getCity)
                 .eq(Job::getStatus, 1));
@@ -91,8 +107,6 @@ public class JobQueryParser {
                 cities.add(city.trim());
             }
         }
-        cachedCities = cities;
-        cachedAt = now;
         return cities;
     }
 }
