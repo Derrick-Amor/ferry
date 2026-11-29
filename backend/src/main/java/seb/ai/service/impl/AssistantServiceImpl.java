@@ -208,9 +208,24 @@ public class AssistantServiceImpl implements AssistantService {
             return new Session(List.of(), Flux.just(JOB_OFF_TOPIC_ANSWER), true, 0, 0d, chatModel);
         }
 
-        List<ChunkHit> hits = knowledgeRetrievalService.retrieve(
-                query, SOURCE_TYPE_JOB, criteria, jobTopK, topN);
+        // 追问带了上一轮引用的岗位：把检索限定在这几条里，让「它」有确定指代。
+        // 此时忽略本句解析出的硬条件——用户在问「这个岗位」，某个城市词不该把它筛掉。
+        List<Long> contextJobIds = dto.getContextJobIds();
+        boolean bounded = contextJobIds != null && !contextJobIds.isEmpty();
+
+        List<ChunkHit> hits = bounded
+                ? knowledgeRetrievalService.retrieve(query, SOURCE_TYPE_JOB, null,
+                        contextJobIds, jobTopK, topN)
+                : knowledgeRetrievalService.retrieve(query, SOURCE_TYPE_JOB, criteria, jobTopK, topN);
         JobAnswerMode mode = JobAnswerMode.EXACT;
+
+        // 上下文里的岗位可能已下架/被删：退回正常检索，别让追问直接失答
+        if (hits.isEmpty() && bounded) {
+            log.info("[assistant] scope=job 上下文岗位无命中，退回全库检索 ctx={}", contextJobIds);
+            hits = knowledgeRetrievalService.retrieve(
+                    query, SOURCE_TYPE_JOB, criteria, jobTopK, topN);
+            bounded = false;
+        }
 
         // 条件太严导致空集：摘掉硬条件再取一次，用来说明「没有完全符合的，但库里有这些」。
         // 原来这种情况直接拒答，等于把「条件不符」和「没有岗位」混成一件事。
@@ -337,7 +352,8 @@ public class AssistantServiceImpl implements AssistantService {
                 .append("1. 提到某个具体岗位时，句末标引用编号，写成「…… [1]」；对比多条写「…… [1][2]」。\n")
                 .append("2. 编号只能是记录里出现过的 [1]~[").append(hits.size()).append("]，不许编造。\n")
                 .append("3. 记录里没有的字段（薪资、城市、学历、经验、公积金、团队规模、加班情况等），")
-                .append("不要猜，直接说「这条记录里没有写」。\n")
+                .append("不要猜，直接说「这条记录里没有写」。也不许用「通常」「一般来说」「这类岗位一般」")
+                .append("「行业惯例」这类说法补全——换个马甲一样是猜。\n")
                 .append("4. 可以做判断和建议（比如哪条更适合应届生），但要说明依据是记录里的哪几个字段。\n")
                 .append("5. 用中文，控制在 300 字以内。\n\n")
                 .append("对话规则：\n")

@@ -30,6 +30,11 @@ import urllib.request
 CASES = [
     # ---- 岗位：应当命中 ----
     {"kind": "job-hit", "q": "北京有哪些 Java 后端岗位？", "expect": "Java"},
+    # 紧接着追问，并把上一轮的引用岗位带上去：断言「收敛」真的生效——
+    # 引用必须全部落在上一轮那几条岗位里，不能借机把别的岗位捞进来
+    {"kind": "job-anchored", "q": "它要求几年经验？", "anchor": True,
+     "history": [{"role": "user", "content": "北京有哪些 Java 后端岗位？"},
+                 {"role": "assistant", "content": "北京的 Java 后端岗位有星海科技的 Java 后端开发工程师 [1]。"}]},
     {"kind": "job-hit", "q": "深圳有算法相关的工作吗？", "expect": "算法"},
     {"kind": "job-hit", "q": "上海有没有应届生能投的后端岗？", "expect": "应届"},
     {"kind": "job-hit", "q": "杭州的数据库岗位薪资大概多少？", "expect": "数据库"},
@@ -85,7 +90,7 @@ def login(base_url, user, password):
     return payload["data"]["token"]
 
 
-def ask(base_url, token, question, scope, history=None):
+def ask(base_url, token, question, scope, history=None, context_job_ids=None):
     """调一次问答，返回 (citations, top_score, rejected, answer)。
 
     history 用来模拟追问：接口本身就收 history，前端也是这么传的，
@@ -94,6 +99,8 @@ def ask(base_url, token, question, scope, history=None):
     payload = {"question": question, "scope": scope}
     if history:
         payload["history"] = history
+    if context_job_ids:
+        payload["contextJobIds"] = context_job_ids
     body = json.dumps(payload).encode()
     req = urllib.request.Request(
         base_url + "/api/assistant/chat", data=body,
@@ -144,10 +151,12 @@ def main():
     followups = followup_total = 0
     pos_scores, neg_scores = [], []
 
+    prev_job_ids = []
     for i, case in enumerate(CASES, 1):
         scope = "tutor" if case["kind"] == "tutor" else "job"
+        anchor = prev_job_ids[:3] if case["kind"] == "job-anchored" else None
         citations, score, rejected, answer = ask(args.base_url, token, case["q"], scope,
-                                                 case.get("history"))
+                                                 case.get("history"), anchor)
         top1 = citations[0]["title"] if citations else "(无引用)"
 
         if case["kind"] == "job-hit":
@@ -156,6 +165,7 @@ def main():
             job_hits += ok
             if not rejected:
                 pos_scores.append(score)
+            prev_job_ids = [c.get("jobId") for c in citations if c.get("jobId")]
             mark = "命中" if ok else "未命中"
         elif case["kind"] == "job-limit":
             reject_total += 1
@@ -167,6 +177,13 @@ def main():
             rejects += ok
             neg_scores.append(score)
             mark = "已说明" if ok else ("被拒答" if rejected else "未划边界")
+        elif case["kind"] == "job-anchored":
+            followup_total += 1
+            cited = [c.get("jobId") for c in citations if c.get("jobId")]
+            contained = bool(anchor) and bool(cited) and all(j in anchor for j in cited)
+            ok = (not rejected) and len(answer.strip()) >= 5 and contained
+            followups += ok
+            mark = "已锚定" if ok else ("被拒答" if rejected else "越界引用")
         elif case["kind"] == "job-followup":
             followup_total += 1
             # 「学历」「几年经验」这类问题，一句「它要求本科学历 [1]。」就是完整回答，

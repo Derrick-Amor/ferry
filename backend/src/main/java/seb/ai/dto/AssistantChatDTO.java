@@ -52,6 +52,16 @@ public class AssistantChatDTO {
     private List<Turn> history;
 
     /**
+     * 上一轮回答引用到的岗位 ID。
+     *
+     * <p>追问时用：「它要求什么学历？」里的「它」得有个确定对象。前端把上一条回答的
+     * {@code citations[].jobId} 去重后带上来（最多 3 个），后端据此把检索范围收敛到
+     * 这几条岗位；不带就退回全库检索，老客户端不受影响。
+     */
+    @Size(max = 3, message = "最多带 3 个上下文岗位")
+    private List<Long> contextJobIds;
+
+    /**
      * 一轮对话。
      */
     @Data

@@ -53,6 +53,26 @@ const HISTORY_MAX_TURNS = 20
 /** 单条发回后端的字符上限；只截断副本，界面上的消息保持完整 */
 const HISTORY_MAX_ITEM = 2000
 
+/**
+ * 上一轮回答引用到的岗位 id。
+ *
+ * <p>只有岗位链路需要：用户接着说「它要求什么学历」，这个「它」必须能对上
+ * 上一轮引用的岗位；不带的话后端只能全库检索，语义相近的别的岗位会混进来。
+ *
+ * @returns {number[]} 最多 3 个岗位 id
+ */
+function lastContextJobIds() {
+  if (props.scope !== 'job') return []
+  for (let i = messages.value.length - 1; i >= 0; i--) {
+    const m = messages.value[i]
+    if (m.role === 'assistant' && m.citations && m.citations.length) {
+      const ids = m.citations.map(c => c.jobId).filter(Boolean)
+      return [...new Set(ids)].slice(0, 3)
+    }
+  }
+  return []
+}
+
 function buildHistory() {
   return messages.value
     .filter(m => m.role === 'user' || (m.status === 'done'))
@@ -141,6 +161,9 @@ async function send(text) {
   // 接口要登录态，公开页上的浮标没登录时直接拦掉，别让用户等一个 401
   if (!auth.isLogin) return
   const history = buildHistory()
+  // 追问的指代对象：上一条有引用的助手消息里的 jobId（去重、最多 3 个）。
+  // 放在 push 用户消息之前取，否则会把这一问也算进去。
+  const contextJobIds = lastContextJobIds()
   input.value = ''
   messages.value.push({ role: 'user', text: question })
   persist()
@@ -163,6 +186,7 @@ async function send(text) {
       scope: props.scope,
       context: safeContext.value,
       history,
+      contextJobIds,
       signal: controller.signal,
       onCitations: payload => {
         msg.citations = payload.citations || []

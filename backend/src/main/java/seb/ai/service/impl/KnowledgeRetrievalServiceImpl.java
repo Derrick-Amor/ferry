@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * {@link KnowledgeRetrievalService} 的实现。
@@ -75,6 +76,12 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalService 
 
     @Override
     public List<ChunkHit> retrieve(String query, Integer sourceType, JobCriteria criteria, int topK, int topN) {
+        return retrieve(query, sourceType, criteria, null, topK, topN);
+    }
+
+    @Override
+    public List<ChunkHit> retrieve(String query, Integer sourceType, JobCriteria criteria,
+                                   List<Long> jobIds, int topK, int topN) {
         int k = topK > 0 ? topK : defaultTopK;
         int n = topN > 0 ? topN : defaultTopN;
         if (query == null || query.isBlank()) {
@@ -146,6 +153,19 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalService 
         }
         if (hits.isEmpty()) {
             return List.of();
+        }
+
+        // 2.5) 追问收敛：只保留上一轮引用到的岗位。放在重排之前，
+        // 让重排在这几条里面挑，而不是先选出全库最像的再筛掉。
+        if (jobIds != null && !jobIds.isEmpty()) {
+            Set<Long> allowed = new HashSet<>(jobIds);
+            hits = hits.stream()
+                    .filter(h -> h.getJobId() != null && allowed.contains(h.getJobId()))
+                    .collect(Collectors.toCollection(ArrayList::new));
+            log.info("[retrieve] 追问上下文限定 {} 条岗位，命中 {} 条", allowed.size(), hits.size());
+            if (hits.isEmpty()) {
+                return List.of();
+            }
         }
 
         // 3) 结构化过滤：城市 / 方向 / 经验是硬条件，不能靠语义“差不多”

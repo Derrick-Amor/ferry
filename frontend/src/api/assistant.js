@@ -24,10 +24,12 @@ import { getToken } from '@/utils/auth'
  * @param {Function} opts.onDelta     收到一段答案文本时回调 (text)
  * @param {Function} opts.onDone      正常结束时回调 ({elapsedMs, model, hitCount, rejected})
  */
-export async function streamChat({ question, scope = 'tutor', context = '', history = [], signal, onCitations, onDelta, onDone }) {
+export async function streamChat({ question, scope = 'tutor', context = '', history = [], contextJobIds = [], signal, onCitations, onDelta, onDone }) {
   const token = getToken()
 
   const payload = { question, scope, history }
+  // 追问时说「它」要有着落：把上一轮引用的岗位带上，后端据此收敛检索范围
+  if (contextJobIds.length) payload.contextJobIds = contextJobIds
   // context 为空就不带这个字段：后端把空串也当作「没有背景」，
   // 但少一个字段总比多一个语义不明的字段好。
   if (context) payload.context = context

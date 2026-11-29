@@ -30,4 +30,15 @@ public interface KnowledgeRetrievalService {
      * @return 按相关度降序的命中；无命中返回空列表
      */
     List<ChunkHit> retrieve(String query, Integer sourceType, JobCriteria criteria, int topK, int topN);
+
+    /**
+     * 检索，并把候选集限定在指定的岗位内。
+     *
+     * <p>追问专用：用户说「它」的时候，指的就是上一轮引用的那几条岗位，
+     * 全库检索会把语义相近的别的岗位一起捞回来，模型反而更容易答错对象。
+     *
+     * @param jobIds 限定岗位；为 null 或空表示不限定
+     */
+    List<ChunkHit> retrieve(String query, Integer sourceType, JobCriteria criteria,
+                            List<Long> jobIds, int topK, int topN);
 }
