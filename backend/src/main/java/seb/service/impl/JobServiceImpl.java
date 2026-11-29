@@ -7,17 +7,14 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.springframework.stereotype.Service;
 import seb.common.BusinessException;
 import seb.common.PageResult;
-import seb.dto.AiInterviewSubmitDTO;
 import seb.dto.JobApplyDTO;
 import seb.dto.JobQuery;
-import seb.entity.AiInterview;
 import seb.entity.Apply;
 import seb.entity.Job;
 import seb.entity.JobApply;
 import seb.entity.JobCollect;
 import seb.entity.Resume;
 import seb.entity.User;
-import seb.mapper.AiInterviewMapper;
 import seb.mapper.ApplyMapper;
 import seb.mapper.JobApplyMapper;
 import seb.mapper.JobCollectMapper;
@@ -28,7 +25,6 @@ import seb.service.JobService;
 
 import jakarta.annotation.Resource;
 
-import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -44,7 +40,6 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
 
     @Resource private JobCollectMapper jobCollectMapper;
     @Resource private JobApplyMapper jobApplyMapper;
-    @Resource private AiInterviewMapper aiInterviewMapper;
     @Resource private ApplyMapper applyMapper;
     @Resource private UserMapper userMapper;
     @Resource private ResumeMapper resumeMapper;
@@ -99,50 +94,6 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
         jobApplyMapper.insert(ja);
         job.setApplyCount(job.getApplyCount() == null ? 1 : job.getApplyCount() + 1);
         this.updateById(job);
-    }
-
-    @Override
-    public Long aiInterview(Long userId, Long jobId) {
-        Job job = this.getById(jobId);
-        if (job == null || job.getStatus() != 1) throw new BusinessException("职位不存在或已下架");
-        AiInterview ai = new AiInterview();
-        ai.setUserId(userId);
-        ai.setJobId(jobId);
-        ai.setStatus(0);
-        aiInterviewMapper.insert(ai);
-        return ai.getId();
-    }
-
-    @Override
-    public void submitInterview(Long userId, AiInterviewSubmitDTO dto) {
-        AiInterview ai = aiInterviewMapper.selectById(dto.getInterviewId());
-        if (ai == null) throw new BusinessException("面试不存在");
-        if (!ai.getUserId().equals(userId)) throw new BusinessException("无权操作该面试");
-        if (ai.getStatus() != null && ai.getStatus() == 1) throw new BusinessException("该面试已提交");
-        List<String> answers = dto.getAnswers();
-        int total = answers == null ? 0 : answers.size();
-        int answered = 0;
-        StringBuilder sb = new StringBuilder();
-        if (answers != null) {
-            for (String a : answers) {
-                if (StrUtil.isNotBlank(a)) answered++;
-                if (sb.length() > 0) sb.append("||");
-                sb.append(a == null ? "" : a);
-            }
-        }
-        ai.setResult(sb.toString());
-        ai.setScore(total == 0 ? BigDecimal.ZERO
-                : BigDecimal.valueOf(Math.min(100, (int) Math.round(answered * 100.0 / total))));
-        ai.setStatus(1);
-        aiInterviewMapper.updateById(ai);
-    }
-
-    @Override
-    public AiInterview getInterview(Long userId, Long id) {
-        AiInterview ai = aiInterviewMapper.selectById(id);
-        if (ai == null) throw new BusinessException("面试不存在");
-        if (!ai.getUserId().equals(userId)) throw new BusinessException("无权查看该面试");
-        return ai;
     }
 
     @Override
@@ -234,17 +185,6 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
                 m.put("resumeFileName", r != null ? r.getFileName() : null);
                 m.put("resumeFileUrl", r != null ? r.getFileUrl() : null);
             }
-            AiInterview ai = aiInterviewMapper.selectOne(
-                    new LambdaQueryWrapper<AiInterview>()
-                            .eq(AiInterview::getUserId, ja.getUserId())
-                            .eq(AiInterview::getJobId, jobId)
-                            .orderByDesc(AiInterview::getCreateTime)
-                            .last("limit 1"));
-            if (ai != null) {
-                m.put("interviewStatus", ai.getStatus());
-                m.put("interviewScore", ai.getScore());
-                m.put("interviewResult", ai.getResult());
-            }
             result.add(m);
         }
         return result;
@@ -271,17 +211,6 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
                 m.put("salaryMin", job.getSalaryMin());
                 m.put("salaryMax", job.getSalaryMax());
                 m.put("city", job.getCity());
-            }
-            AiInterview ai = aiInterviewMapper.selectOne(
-                    new LambdaQueryWrapper<AiInterview>()
-                            .eq(AiInterview::getUserId, userId)
-                            .eq(AiInterview::getJobId, ja.getJobId())
-                            .orderByDesc(AiInterview::getCreateTime)
-                            .last("limit 1"));
-            if (ai != null) {
-                m.put("interviewStatus", ai.getStatus());
-                m.put("interviewScore", ai.getScore());
-                m.put("interviewResult", ai.getResult());
             }
             result.add(m);
         }

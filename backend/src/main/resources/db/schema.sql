@@ -2,7 +2,7 @@
 -- 渡口 Ferry · 数据库结构定义（Schema / DDL）
 -- ----------------------------------------------------------------------------
 -- 用途：
---   本脚本用于从零创建一个空白的 Ferry 数据库结构，共 15 张业务表。
+--   本脚本用于从零创建一个空白的 Ferry 数据库结构，共 18 张业务表。
 --   不含任何业务数据，种子数据请在本脚本执行成功后执行 data.sql。
 --
 -- 环境要求：
@@ -39,6 +39,9 @@ SET NAMES utf8mb4;
 -- ---------------------------------------------------------------------------
 DROP TABLE IF EXISTS `knowledge_chunk`;
 DROP TABLE IF EXISTS `knowledge_doc`;
+-- ai_interview_turn 是 ai_interview 的子表，必须先删，否则会报
+-- Cannot drop table 'ai_interview' referenced by a foreign key constraint
+DROP TABLE IF EXISTS `ai_interview_turn`;
 DROP TABLE IF EXISTS `ai_interview`;
 DROP TABLE IF EXISTS `apply`;
 DROP TABLE IF EXISTS `study_record`;
@@ -360,23 +363,73 @@ CREATE TABLE `apply` (
 
 -- ---------------------------------------------------------------------------
 -- 15. ai_interview AI 面试表（依赖 user / job）
+--     status：0 待开始 / 1 进行中 / 2 已完成（S3 起为唯一口径）
+--     S3 语义：score/tech_score/structure_score/match_score 只在报告生成后写入；
+--     result 为冻结列，仅存旧版 || 拼接答案，S3 起不再写入。
 -- ---------------------------------------------------------------------------
 CREATE TABLE `ai_interview` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '面试ID',
   `user_id` bigint unsigned NOT NULL COMMENT '用户ID',
   `job_id` bigint unsigned NOT NULL COMMENT '职位ID',
-  `status` tinyint NOT NULL DEFAULT '0' COMMENT '0待作答 1进行中 2已完成',
-  `score` decimal(5,2) DEFAULT NULL COMMENT '面试评分(0~100)',
-  `result` text COMMENT '面试结果/报告',
-  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '发起时间',
+  `status` tinyint NOT NULL DEFAULT '0' COMMENT '0待开始 1进行中 2已完成',
+  `score` decimal(5,2) DEFAULT NULL COMMENT '总分(0~100)；旧数据为旧口径',
+  `tech_score` decimal(5,2) DEFAULT NULL COMMENT '技术准确度(0~100)',
+  `structure_score` decimal(5,2) DEFAULT NULL COMMENT '表达结构(0~100)',
+  `match_score` decimal(5,2) DEFAULT NULL COMMENT '岗位匹配度(0~100)',
+  `resume_text` text COMMENT '学员粘贴的简历原文(≤8000字)',
+  `report_json` longtext COMMENT 'v2 报告JSON；非空即新报告',
+  `result` text COMMENT '冻结列：仅旧版||拼接答案，S3起不再写入',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `finish_time` datetime DEFAULT NULL COMMENT '报告完成时间',
   PRIMARY KEY (`id`),
   KEY `idx_ai_interview_user` (`user_id`),
   KEY `idx_ai_interview_job` (`job_id`),
-  CONSTRAINT `fk_ai_interview_job` FOREIGN KEY (`job_id`) REFERENCES `job` (`id`) ON DELETE CASCADE,
+  KEY `idx_ai_interview_user_time` (`user_id`,`create_time`),
+  CONSTRAINT `fk_ai_interview_job` FOREIGN KEY (`job_id`) REFERENCES `job` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_ai_interview_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE,
   CONSTRAINT `chk_ai_interview_score` CHECK (`score` between 0 and 100),
+  CONSTRAINT `chk_ai_interview_tech` CHECK (`tech_score` between 0 and 100),
+  CONSTRAINT `chk_ai_interview_structure` CHECK (`structure_score` between 0 and 100),
+  CONSTRAINT `chk_ai_interview_match` CHECK (`match_score` between 0 and 100),
   CONSTRAINT `chk_ai_interview_status` CHECK (`status` in (0,1,2))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='AI面试表';
+
+-- ---------------------------------------------------------------------------
+-- 15-b. ai_interview_turn 面试轮次表（依赖 ai_interview，级联删除）
+--       seq 为本会话内序号，从 1 递增；(interview_id, seq) 唯一，是并发防重的最后一道闸
+--       编号写 15-b 而不重排 16/17，是为了让本次改造的 diff 只落在新增段上。
+--       rubric / grade_json 声明为 json，实体用 String 承接：
+--       MySQL 会校验 JSON 合法性，宁可写入时报 3140，也不要让半截 JSON 进库。
+-- ---------------------------------------------------------------------------
+CREATE TABLE `ai_interview_turn` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '轮次ID',
+  `interview_id` bigint unsigned NOT NULL COMMENT '面试ID',
+  `seq` int NOT NULL COMMENT '会话内轮次序号，从1递增',
+  `topic` varchar(20) NOT NULL COMMENT '主题:self_intro/project/tech/match/ask_back',
+  `parent_seq` int DEFAULT NULL COMMENT '追问指向的主问题seq；NULL表示主问题',
+  `question` text NOT NULL COMMENT '题干全文',
+  `rubric` json DEFAULT NULL COMMENT '考察点[{code,point,weight}]，3~4个，weight合计1.0；ask_back为[]',
+  `answer` longtext COMMENT '回答原文；NULL表示未答',
+  `answer_chars` int NOT NULL DEFAULT '0' COMMENT '去空白后的字数',
+  `answer_time` datetime DEFAULT NULL COMMENT '提交时间',
+  `ai_reply` mediumtext COMMENT '仅ask_back：AI依据JD给出的回答',
+  `counted` tinyint NOT NULL DEFAULT '1' COMMENT '1参与评分 0不参与(ask_back恒0)',
+  `voided` tinyint NOT NULL DEFAULT '0' COMMENT '1被“换一题”作废，不进报告',
+  `grade_status` tinyint NOT NULL DEFAULT '0' COMMENT '0未评估 1已评估 2评估失败',
+  `grade_json` json DEFAULT NULL COMMENT '逐点判定与三维分',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '出题落库时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_turn_interview_seq` (`interview_id`,`seq`),
+  KEY `idx_turn_interview_grade` (`interview_id`,`grade_status`),
+  CONSTRAINT `fk_turn_interview` FOREIGN KEY (`interview_id`)
+    REFERENCES `ai_interview` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `chk_turn_seq` CHECK (`seq` > 0),
+  CONSTRAINT `chk_turn_topic` CHECK (`topic` in ('self_intro','project','tech','match','ask_back')),
+  CONSTRAINT `chk_turn_counted` CHECK (`counted` in (0,1)),
+  CONSTRAINT `chk_turn_voided` CHECK (`voided` in (0,1)),
+  CONSTRAINT `chk_turn_grade_status` CHECK (`grade_status` in (0,1,2)),
+  CONSTRAINT `chk_turn_answer_chars` CHECK (`answer_chars` >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='AI面试轮次表';
 
 -- ============================================================================
 -- 以下两张表服务于「智能助教」RAG 检索（S2 引入）
@@ -433,6 +486,7 @@ CREATE TABLE `knowledge_chunk` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='知识分块表';
 
 -- ============================================================================
--- Schema 结束：共 17 张表、25 个外键约束、26 个 CHECK 约束
+-- Schema 结束：共 18 张表、26 个外键约束、35 个 CHECK 约束
+-- （数字为 information_schema 实测值：tables=18 / FOREIGN KEY=26 / CHECK=35）
 -- 下一步：执行 data.sql 灌入演示数据
 -- ============================================================================

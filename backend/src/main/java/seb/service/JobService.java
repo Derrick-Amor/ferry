@@ -1,17 +1,19 @@
 package seb.service;
 
 import seb.common.PageResult;
-import seb.dto.AiInterviewSubmitDTO;
 import seb.dto.JobApplyDTO;
 import seb.dto.JobQuery;
-import seb.entity.AiInterview;
 import seb.entity.Job;
 
 import java.util.List;
 import java.util.Map;
 
 /**
- * 职位业务接口：浏览、收藏、投递、AI 面试与上下架申请。
+ * 职位业务接口：浏览、收藏、投递与上下架申请。
+ *
+ * <p>S3 起 AI 面试整条链路迁到 {@code seb.interview}（{@code /api/interview/**}），
+ * 本接口不再承载任何面试方法；投递侧也不再读 {@code ai_interview}
+ * （练习与投递解耦，招聘方看不到练习分）。
  */
 public interface JobService {
 
@@ -47,32 +49,6 @@ public interface JobService {
      * @param resumeId 简历ID，可为 null
      */
     void apply(Long userId, Long jobId, Long resumeId);
-
-    /**
-     * 发起一场 AI 面试。
-     *
-     * @param userId 用户ID
-     * @param jobId  职位ID
-     * @return 面试记录ID
-     */
-    Long aiInterview(Long userId, Long jobId);
-
-    /**
-     * 提交面试作答并计算得分。
-     *
-     * @param userId 用户ID
-     * @param dto    面试ID与作答列表
-     */
-    void submitInterview(Long userId, AiInterviewSubmitDTO dto);
-
-    /**
-     * 查询面试报告。
-     *
-     * @param userId 用户ID
-     * @param id     面试ID
-     * @return 面试记录
-     */
-    AiInterview getInterview(Long userId, Long id);
 
     /**
      * 企业申请上架职位：落库职位并生成一条待审核申请。

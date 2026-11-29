@@ -3,10 +3,8 @@ package seb.controller;
 import seb.auth.UserContext;
 import seb.common.PageResult;
 import seb.common.Result;
-import seb.dto.AiInterviewSubmitDTO;
 import seb.dto.JobApplyDTO;
 import seb.dto.JobQuery;
-import seb.entity.AiInterview;
 import seb.entity.Job;
 import seb.service.JobService;
 import org.springframework.validation.annotation.Validated;
@@ -44,22 +42,6 @@ public class JobController {
     public Result<Void> apply(@PathVariable Long id, @RequestParam(required = false) Long resumeId) {
         jobService.apply(UserContext.getUserId(), id, resumeId);
         return Result.ok();
-    }
-
-    @PostMapping("/ai-interview/{id}")
-    public Result<Long> aiInterview(@PathVariable Long id) {
-        return Result.ok(jobService.aiInterview(UserContext.getUserId(), id));
-    }
-
-    @PostMapping("/interview/submit")
-    public Result<Void> submitInterview(@RequestBody AiInterviewSubmitDTO dto) {
-        jobService.submitInterview(UserContext.getUserId(), dto);
-        return Result.ok();
-    }
-
-    @GetMapping("/interview/report/{id}")
-    public Result<AiInterview> interviewReport(@PathVariable Long id) {
-        return Result.ok(jobService.getInterview(UserContext.getUserId(), id));
     }
 
     @GetMapping("/my")

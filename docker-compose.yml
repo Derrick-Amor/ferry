@@ -134,7 +134,10 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       # 大模型密钥（硅基流动），缺省为空时应用仍可启动，只是问答接口不可用
-      SILICONFLOW_API_KEY: ${SILICONFLOW_API_KEY:-}
+      # 缺省用占位 Key 启动（不是「空 Key 也能启动」）：Spring AI 的 OpenAiChatModel
+      # 在 api-key 为空时构造期就抛错，容器起不来；占位 Key 能通过启动校验，
+      # 真实调用失败后由 InterviewModelGateway 返回 null，出题走备用题库（A13 的降级路径）。
+      SILICONFLOW_API_KEY: ${SILICONFLOW_API_KEY:-sk-placeholder}
       # 岗位方向关键词表走挂载的配置文件，改词后 restart 即生效，不用重建镜像
       FERRY_AI_JOB_KEYWORDS: file:/app/config/job-category-keywords.json
       TZ: Asia/Shanghai
