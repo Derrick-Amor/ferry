@@ -140,6 +140,9 @@ services:
       SILICONFLOW_API_KEY: ${SILICONFLOW_API_KEY:-sk-placeholder}
       # 岗位方向关键词表走挂载的配置文件，改词后 restart 即生效，不用重建镜像
       FERRY_AI_JOB_KEYWORDS: file:/app/config/job-category-keywords.json
+      # 虚拟线程开关（S4 压测用）：改这里就能在两种线程模型之间切换，
+      # 不用改代码重新构建。默认关，与历史压测基线可比。
+      FERRY_VIRTUAL_THREADS: ${FERRY_VIRTUAL_THREADS:-false}
       TZ: Asia/Shanghai
     volumes:
       # 用户上传的简历落在卷里，容器重建不丢
