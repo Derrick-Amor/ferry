@@ -5,7 +5,7 @@ import seb.common.PageResult;
 import seb.common.Result;
 import seb.dto.JobApplyDTO;
 import seb.dto.JobQuery;
-import seb.entity.Job;
+import seb.vo.JobVO;
 import seb.service.JobService;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -23,12 +23,12 @@ public class JobController {
     private JobService jobService;
 
     @GetMapping("/list")
-    public Result<PageResult<Job>> list(JobQuery query) {
+    public Result<PageResult<JobVO>> list(JobQuery query) {
         return Result.ok(jobService.pageQuery(query));
     }
 
     @GetMapping("/{id}")
-    public Result<Job> detail(@PathVariable Long id) {
+    public Result<JobVO> detail(@PathVariable Long id) {
         return Result.ok(jobService.detail(id));
     }
 
@@ -45,7 +45,7 @@ public class JobController {
     }
 
     @GetMapping("/my")
-    public Result<List<Job>> my() {
+    public Result<List<JobVO>> my() {
         return Result.ok(jobService.myJobs(UserContext.getUserId()));
     }
 

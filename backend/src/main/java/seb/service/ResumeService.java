@@ -2,6 +2,7 @@ package seb.service;
 
 import org.springframework.web.multipart.MultipartFile;
 import seb.entity.Resume;
+import seb.vo.ResumeVO;
 
 import java.util.List;
 import java.util.Map;
@@ -26,7 +27,7 @@ public interface ResumeService {
      * @param userId 用户ID
      * @return 简历列表
      */
-    List<Resume> list(Long userId);
+    List<ResumeVO> list(Long userId);
 
     /**
      * 删除简历记录及磁盘文件。

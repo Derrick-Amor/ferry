@@ -4,6 +4,7 @@ import seb.common.PageResult;
 import seb.dto.JobApplyDTO;
 import seb.dto.JobQuery;
 import seb.entity.Job;
+import seb.vo.JobVO;
 
 import java.util.List;
 import java.util.Map;
@@ -23,7 +24,7 @@ public interface JobService {
      * @param query 查询条件
      * @return 分页结果
      */
-    PageResult<Job> pageQuery(JobQuery query);
+    PageResult<JobVO> pageQuery(JobQuery query);
 
     /**
      * 职位详情。
@@ -31,7 +32,7 @@ public interface JobService {
      * @param id 职位ID
      * @return 职位实体
      */
-    Job detail(Long id);
+    JobVO detail(Long id);
 
     /**
      * 收藏 / 取消收藏（切换式）。
@@ -64,7 +65,7 @@ public interface JobService {
      * @param userId 用户ID
      * @return 职位列表
      */
-    List<Job> myJobs(Long userId);
+    List<JobVO> myJobs(Long userId);
 
     /**
      * 查询某职位的候选人列表，含简历与面试结果。

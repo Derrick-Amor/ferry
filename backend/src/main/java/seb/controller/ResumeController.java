@@ -2,7 +2,7 @@ package seb.controller;
 
 import seb.auth.UserContext;
 import seb.common.Result;
-import seb.entity.Resume;
+import seb.vo.ResumeVO;
 import seb.service.ResumeService;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -25,7 +25,7 @@ public class ResumeController {
     }
 
     @GetMapping("/list")
-    public Result<List<Resume>> list() {
+    public Result<List<ResumeVO>> list() {
         return Result.ok(resumeService.list(UserContext.getUserId()));
     }
 

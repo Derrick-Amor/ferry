@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import seb.common.BusinessException;
 import seb.entity.Resume;
+import seb.vo.ResumeVO;
 import seb.mapper.ResumeMapper;
 import seb.service.ResumeService;
 
@@ -65,10 +66,11 @@ public class ResumeServiceImpl extends ServiceImpl<ResumeMapper, Resume> impleme
     }
 
     @Override
-    public List<Resume> list(Long userId) {
+    public List<ResumeVO> list(Long userId) {
         return this.list(new LambdaQueryWrapper<Resume>()
-                .eq(Resume::getUserId, userId)
-                .orderByDesc(Resume::getCreateTime));
+                        .eq(Resume::getUserId, userId)
+                        .orderByDesc(Resume::getCreateTime))
+                .stream().map(ResumeVO::of).toList();
     }
 
     @Override

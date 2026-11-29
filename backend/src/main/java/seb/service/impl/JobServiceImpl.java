@@ -23,6 +23,7 @@ import seb.mapper.JobMapper;
 import seb.mapper.ResumeMapper;
 import seb.mapper.UserMapper;
 import seb.service.JobService;
+import seb.vo.JobVO;
 
 import jakarta.annotation.Resource;
 
@@ -51,10 +52,10 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
     @Resource private ResumeMapper resumeMapper;
 
     @Override
-    public PageResult<Job> pageQuery(JobQuery query) {
+    public PageResult<JobVO> pageQuery(JobQuery query) {
         // 与课程列表同一套策略：list 与 total 一起缓存，理由见 ListCache 类注释
         String fingerprint = listCache.fingerprint(query);
-        PageResult<Job> cached = listCache.get(CACHE_NS, fingerprint, Job.class);
+        PageResult<JobVO> cached = listCache.get(CACHE_NS, fingerprint, JobVO.class);
         if (cached != null) {
             return cached;
         }
@@ -68,16 +69,17 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
         }
         wrapper.orderByDesc(Job::getListTime);
         Page<Job> page = this.page(new Page<>(query.getPage(), query.getSize()), wrapper);
-        PageResult<Job> result = PageResult.of(page);
+        PageResult<JobVO> result = new PageResult<>(
+                page.getRecords().stream().map(JobVO::of).toList(), page.getTotal());
         listCache.put(CACHE_NS, fingerprint, result);
         return result;
     }
 
     @Override
-    public Job detail(Long id) {
+    public JobVO detail(Long id) {
         Job job = this.getById(id);
         if (job == null || job.getStatus() != 1) throw new BusinessException("职位不存在或已下架");
-        return job;
+        return JobVO.of(job);
     }
 
     @Override
@@ -159,7 +161,7 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
     }
 
     @Override
-    public List<Job> myJobs(Long userId) {
+    public List<JobVO> myJobs(Long userId) {
         List<Apply> applies = applyMapper.selectList(
                 new LambdaQueryWrapper<Apply>()
                         .eq(Apply::getApplyType, 2)
@@ -167,7 +169,7 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
         if (applies == null || applies.isEmpty()) return new ArrayList<>();
         List<Long> jobIds = applies.stream().map(Apply::getTargetId)
                 .distinct().collect(Collectors.toList());
-        return this.listByIds(jobIds);
+        return this.listByIds(jobIds).stream().map(JobVO::of).toList();
     }
 
     @Override
