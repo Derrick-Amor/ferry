@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import seb.auth.UserContext;
 import seb.common.BusinessException;
 import seb.common.PageResult;
+import seb.common.cache.ListCache;
 import seb.dto.AuditDTO;
 import seb.entity.Apply;
 import seb.entity.Course;
@@ -27,6 +28,7 @@ import java.time.LocalDateTime;
 @Service
 public class ApplyServiceImpl extends ServiceImpl<ApplyMapper, Apply> implements ApplyService {
 
+    @Resource private ListCache listCache;
     @Resource private CourseMapper courseMapper;
     @Resource private JobMapper jobMapper;
 
@@ -102,5 +104,12 @@ public class ApplyServiceImpl extends ServiceImpl<ApplyMapper, Apply> implements
             j.setStatus(pass ? 2 : 1);
             jobMapper.updateById(j);
         }
+
+        // 审核是唯一会改变「列表里能看见什么」的写入：四种 applyType 分别对应
+        // 课程/岗位的上架与下架。缓存按命名空间整体失效，不做精细驱逐——
+        // 这里只 INCR 一个版本号，与有多少条缓存无关。
+        // 若事务随后回滚，版本号已经 +1，结果只是缓存空跑一次，不会留下错数据。
+        listCache.invalidate("course");
+        listCache.invalidate("job");
     }
 }

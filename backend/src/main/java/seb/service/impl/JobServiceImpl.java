@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.springframework.stereotype.Service;
 import seb.common.BusinessException;
 import seb.common.PageResult;
+import seb.common.cache.ListCache;
 import seb.dto.JobApplyDTO;
 import seb.dto.JobQuery;
 import seb.entity.Apply;
@@ -38,6 +39,11 @@ import java.util.stream.Collectors;
 @Service
 public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobService {
 
+    /** 列表缓存的命名空间，与课程分开，互不牵连 */
+    private static final String CACHE_NS = "job";
+
+    @Resource private ListCache listCache;
+
     @Resource private JobCollectMapper jobCollectMapper;
     @Resource private JobApplyMapper jobApplyMapper;
     @Resource private ApplyMapper applyMapper;
@@ -46,6 +52,13 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
 
     @Override
     public PageResult<Job> pageQuery(JobQuery query) {
+        // 与课程列表同一套策略：list 与 total 一起缓存，理由见 ListCache 类注释
+        String fingerprint = listCache.fingerprint(query);
+        PageResult<Job> cached = listCache.get(CACHE_NS, fingerprint, Job.class);
+        if (cached != null) {
+            return cached;
+        }
+
         LambdaQueryWrapper<Job> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(Job::getStatus, 1);
         if (StrUtil.isNotBlank(query.getJobCategory())) wrapper.eq(Job::getJobCategory, query.getJobCategory());
@@ -55,7 +68,9 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
         }
         wrapper.orderByDesc(Job::getListTime);
         Page<Job> page = this.page(new Page<>(query.getPage(), query.getSize()), wrapper);
-        return PageResult.of(page);
+        PageResult<Job> result = PageResult.of(page);
+        listCache.put(CACHE_NS, fingerprint, result);
+        return result;
     }
 
     @Override

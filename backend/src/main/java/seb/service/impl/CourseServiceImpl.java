@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import seb.auth.UserContext;
 import seb.common.BusinessException;
 import seb.common.PageResult;
+import seb.common.cache.ListCache;
 import seb.dto.CourseApplyDTO;
 import seb.dto.CourseQuery;
 import seb.dto.StudyProgressDTO;
@@ -46,6 +47,10 @@ import java.util.stream.Collectors;
 @Service
 public class CourseServiceImpl extends ServiceImpl<CourseMapper, Course> implements CourseService {
 
+    /** 列表缓存的命名空间，与岗位分开，互不牵连 */
+    private static final String CACHE_NS = "course";
+
+    @Resource private ListCache listCache;
     @Resource private CourseChapterMapper courseChapterMapper;
     @Resource private CourseCollectMapper courseCollectMapper;
     @Resource private StudyRecordMapper studyRecordMapper;
@@ -56,6 +61,14 @@ public class CourseServiceImpl extends ServiceImpl<CourseMapper, Course> impleme
 
     @Override
     public PageResult<Course> pageQuery(CourseQuery query) {
+        // 列表 + total 一起缓存：一次翻页两条 SQL（COUNT + LIMIT），
+        // 只缓存其中一条等于白省，还多一个不一致窗口。详见 ListCache 的类注释。
+        String fingerprint = listCache.fingerprint(query);
+        PageResult<Course> cached = listCache.get(CACHE_NS, fingerprint, Course.class);
+        if (cached != null) {
+            return cached;
+        }
+
         LambdaQueryWrapper<Course> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(Course::getStatus, 1);
         if (query.getCourseType() != null) wrapper.eq(Course::getCourseType, query.getCourseType());
@@ -77,7 +90,9 @@ public class CourseServiceImpl extends ServiceImpl<CourseMapper, Course> impleme
             wrapper.orderBy(true, asc, Course::getListTime);
         }
         Page<Course> page = this.page(new Page<>(query.getPage(), query.getSize()), wrapper);
-        return PageResult.of(page);
+        PageResult<Course> result = PageResult.of(page);
+        listCache.put(CACHE_NS, fingerprint, result);
+        return result;
     }
 
     @Override
