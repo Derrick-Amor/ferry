@@ -1,9 +1,10 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { detail, collect, apply, aiInterview } from '@/api/job'
+import { detail, collect, apply } from '@/api/job'
 import { list as resumeList, upload as resumeUpload } from '@/api/resume'
 import AssistantDock from '@/components/AssistantDock.vue'
+import InterviewStartDialog from '@/components/InterviewStartDialog.vue'
 import { useAuthStore } from '@/store/auth'
 import { toast } from '@/utils/toast'
 
@@ -13,6 +14,7 @@ const showResume = ref(false)
 const resumes = ref([])
 const selectedResumeId = ref(null)
 const resumeUploading = ref(false)
+const showInterview = ref(false)
 onMounted(async () => { job.value = await detail(route.params.id) })
 
 function needLogin() { if (!auth.isLogin) { router.push('/login'); return false } return true }
@@ -50,11 +52,14 @@ async function onResumePick(e) {
     e.target.value = ''
   }
 }
-async function onInterview() {
+// 练习入口：只做登录与角色判断，真正创建会话在对话框里完成（简历是可选项）
+function onInterview() {
   if (!needLogin()) return
-  if (auth.role !== 0) return toast('仅学生可参加 AI 面试', 'info')
-  const interviewId = await aiInterview(route.params.id)
-  router.push(`/job/interview/${interviewId}`)
+  if (auth.role !== 0) return toast('仅学生可参加模拟面试', 'info')
+  showInterview.value = true
+}
+function onInterviewStarted(interviewId) {
+  router.push(`/interview/${interviewId}`)
 }
 </script>
 
@@ -77,8 +82,9 @@ async function onInterview() {
       <aside>
         <div class="panel side-card">
           <p class="side-salary">{{ job.salaryMin }}–{{ job.salaryMax }}K</p>
-          <button class="btn btn-primary" style="width:100%" @click="onInterview">参加 AI 面试</button>
-          <button class="btn btn-ghost" style="width:100%; margin-top:10px" @click="onApply">投递简历</button>
+          <button class="btn btn-primary practice-btn" @click="onInterview">模拟面试练习</button>
+          <p class="practice-sub">AI 出题，只给你自己看</p>
+          <button class="btn btn-ghost" style="width:100%; margin-top:14px" @click="onApply">投递简历</button>
           <button class="btn btn-ghost" style="width:100%; margin-top:10px" @click="onCollect">收藏</button>
         </div>
       </aside>
@@ -117,6 +123,8 @@ async function onInterview() {
 
     <!-- 岗位咨询浮标：职位名带上，模型知道用户问的是哪一个岗位 -->
     <AssistantDock scope="job" :context="job.jobName || ''" />
+
+    <InterviewStartDialog v-model="showInterview" :job="job" @started="onInterviewStarted" />
   </div>
 </template>
 
@@ -130,6 +138,8 @@ async function onInterview() {
 
 .side-card { position: sticky; top: 90px; }
 .side-salary { font-size: 1.7rem; font-weight: 700; color: var(--lichen); margin-bottom: 14px; }
+.practice-btn { width: 100%; }
+.practice-sub { color: var(--text-faint); font-size: 12px; text-align: center; margin-top: 6px; }
 @media (max-width: 820px) { .detail-grid { grid-template-columns: 1fr; } .side-card { position: static; } }
 
 .modal-mask { position: fixed; inset: 0; background: rgba(23,48,31,.35); display: flex; align-items: center; justify-content: center; z-index: 100; padding: 20px; }

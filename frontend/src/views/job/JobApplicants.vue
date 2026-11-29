@@ -51,7 +51,7 @@ onMounted(loadJobs)
       <div v-if="applicants.length">
         <table class="table">
           <thead>
-            <tr><th>候选人</th><th>联系方式</th><th>简历</th><th>投递状态</th><th>AI 面试</th><th>投递时间</th><th>处理</th></tr>
+            <tr><th>候选人</th><th>联系方式</th><th>简历</th><th>投递状态</th><th>投递时间</th><th>处理</th></tr>
           </thead>
           <tbody>
             <tr v-for="a in applicants" :key="a.applyId">
@@ -66,13 +66,6 @@ onMounted(loadJobs)
                 <span v-else>—</span>
               </td>
               <td><StatusTag :status="a.applyStatus" type="jobApply" /></td>
-              <td>
-                <template v-if="a.interviewStatus != null">
-                  <StatusTag :status="a.interviewStatus" type="interview" />
-                  <span v-if="a.interviewScore != null" class="text-muted"> {{ a.interviewScore }}分</span>
-                </template>
-                <span v-else>—</span>
-              </td>
               <td>{{ fmt(a.applyTime) }}</td>
               <td>
                 <select class="select" style="width:112px" :value="a.applyStatus" @change="onChangeStatus(a, Number($event.target.value))">

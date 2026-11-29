@@ -7,7 +7,7 @@ const MAP = {
   apply:     { 0: ['待审核', 'amber'], 1: ['已通过', 'emerald'], 2: ['已驳回', 'rose'] },
   order:     { 0: ['待支付', 'amber'], 1: ['已支付', 'emerald'], 2: ['已取消', 'slate'], 3: ['已退款', 'violet'] },
   jobApply:  { 0: ['已投递', 'violet'], 1: ['已查看', 'info'], 2: ['面试邀请', 'emerald'], 3: ['已录用', 'emerald'], 4: ['已拒绝', 'rose'] },
-  interview: { 0: ['待作答', 'amber'], 1: ['已提交', 'emerald'] },
+  interview: { 0: ['待开始', 'amber'], 1: ['进行中', 'info'], 2: ['已完成', 'emerald'] },
   user:      { 0: ['已禁用', 'rose'], 1: ['正常', 'emerald'] }
 }
 

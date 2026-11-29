@@ -67,6 +67,7 @@ async function savePwd() {
         </div>
       </div>
       <div class="u-actions">
+        <router-link v-if="auth.role === 0" to="/interview/my" class="btn btn-ghost btn-sm">我的面试</router-link>
         <router-link to="/user/my-apply" class="btn btn-ghost btn-sm">我的申请</router-link>
         <router-link to="/user/resume" class="btn btn-ghost btn-sm">我的简历</router-link>
       </div>

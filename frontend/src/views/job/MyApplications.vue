@@ -19,9 +19,7 @@ const stats = computed(() => {
   const total = list.value.length
   const invites = list.value.filter(a => a.applyStatus === 2).length
   const offers = list.value.filter(a => a.applyStatus === 3).length
-  const scores = list.value.filter(a => a.interviewScore != null).map(a => Number(a.interviewScore))
-  const avg = scores.length ? Math.round(scores.reduce((s, x) => s + x, 0) / scores.length) : null
-  return { total, invites, offers, avg }
+  return { total, invites, offers }
 })
 
 function stepCls(a, i) {
@@ -41,7 +39,7 @@ function salary(j) { return j.salaryMin != null && j.salaryMax != null ? `${j.sa
 <template>
   <div class="container page">
     <h1 class="font-display page-title">我的投递</h1>
-    <p class="sub">追踪每一次投递的进展，不错过任何一个面试机会。</p>
+    <p class="sub">追踪每一次投递的进展，不错过任何一个机会。</p>
 
     <!-- 统计概览 -->
     <div class="stats">
@@ -56,10 +54,6 @@ function salary(j) { return j.salaryMin != null && j.salaryMax != null ? `${j.sa
       <div class="stat-card">
         <p class="stat-num good">{{ stats.offers }}</p>
         <p class="stat-label">已录用</p>
-      </div>
-      <div class="stat-card">
-        <p class="stat-num warm">{{ stats.avg != null ? stats.avg : '—' }}</p>
-        <p class="stat-label">AI 面试均分</p>
       </div>
     </div>
 
@@ -95,16 +89,9 @@ function salary(j) { return j.salaryMin != null && j.salaryMax != null ? `${j.sa
         <p v-else-if="a.applyStatus === 3" class="offer-hint">恭喜！你已被录用，请留意企业方的后续通知。</p>
 
         <div class="card-foot">
-          <div class="interview">
-            <span class="foot-label">AI 面试</span>
-            <template v-if="a.interviewStatus != null">
-              <StatusTag :status="a.interviewStatus" type="interview" />
-              <span v-if="a.interviewScore != null" class="score">{{ a.interviewScore }} 分</span>
-            </template>
-            <span v-else class="text-muted">未参加</span>
-          </div>
-          <div class="spacer"></div>
+          <span class="foot-label">投递时间</span>
           <span class="time">{{ fmt(a.applyTime) }}</span>
+          <div class="spacer"></div>
           <a v-if="a.jobId" class="link" @click="goDetail(a.jobId)">查看职位 →</a>
         </div>
       </article>
@@ -120,7 +107,7 @@ function salary(j) { return j.salaryMin != null && j.salaryMax != null ? `${j.sa
 <style scoped>
 .sub { color: var(--text-dim); margin-top: -10px; margin-bottom: 24px; }
 
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 28px; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 28px; }
 .stat-card {
   padding: 18px 20px; background: var(--moss); border: 1px solid var(--fern);
   border-radius: var(--radius-card);
@@ -128,7 +115,6 @@ function salary(j) { return j.salaryMin != null && j.salaryMax != null ? `${j.sa
 .stat-num { font-family: "Noto Serif SC", "Songti SC", serif; font-size: 2.1rem; font-weight: 600; color: var(--text); line-height: 1.1; }
 .stat-num.accent { color: var(--firefly-soft); }
 .stat-num.good { color: var(--lichen); }
-.stat-num.warm { color: #d97706; }
 .stat-label { color: var(--text-dim); font-size: 13px; margin-top: 6px; }
 
 .app-card {
@@ -166,9 +152,7 @@ function salary(j) { return j.salaryMin != null && j.salaryMax != null ? `${j.sa
 .offer-hint { color: var(--lichen); font-size: 13px; margin-top: 6px; }
 
 .card-foot { display: flex; align-items: center; gap: 14px; margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--fern); }
-.interview { display: flex; align-items: center; gap: 8px; }
 .foot-label { color: var(--text-faint); font-size: 13px; }
-.score { color: var(--firefly-soft); font-weight: 600; }
 .spacer { flex: 1; }
 .time { color: var(--text-faint); font-size: 12px; }
 .link { color: var(--firefly-soft); cursor: pointer; font-size: 14px; }

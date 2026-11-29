@@ -15,8 +15,13 @@ const routes = [
   { path: '/job/apply', component: () => import('@/views/job/JobApply.vue'), meta: { requiresAuth: true, roles: [1] } },
   { path: '/job/applicants', component: () => import('@/views/job/JobApplicants.vue'), meta: { requiresAuth: true, roles: [1] } },
   { path: '/job/my-applications', component: () => import('@/views/job/MyApplications.vue'), meta: { requiresAuth: true, roles: [0] } },
-  { path: '/job/interview/:id', component: () => import('@/views/job/Interview.vue'), meta: { requiresAuth: true, roles: [0] } },
   { path: '/job/:id', component: () => import('@/views/job/JobDetail.vue') },
+  // 面试：列表页必须排在 /interview/:id 之前，否则 "my" 会被当成 id
+  { path: '/interview/my', name: 'InterviewList', component: () => import('@/views/interview/InterviewList.vue'), meta: { requiresAuth: true, roles: [0] } },
+  { path: '/interview/:id/report', name: 'InterviewReport', component: () => import('@/views/interview/InterviewReport.vue'), meta: { requiresAuth: true, roles: [0] } },
+  { path: '/interview/:id', name: 'InterviewSession', component: () => import('@/views/interview/InterviewSession.vue'), meta: { requiresAuth: true, roles: [0] } },
+  // 旧页面已随 B14 下线，书签与外部链接统一重定向到新的会话页
+  { path: '/job/interview/:id', redirect: to => `/interview/${to.params.id}` },
   { path: '/cart', component: () => import('@/views/Cart.vue'), meta: { requiresAuth: true, roles: [0] } },
   { path: '/order', component: () => import('@/views/order/OrderList.vue'), meta: { requiresAuth: true, roles: [0] } },
   { path: '/order/:id', component: () => import('@/views/order/OrderDetail.vue'), meta: { requiresAuth: true, roles: [0] } },
