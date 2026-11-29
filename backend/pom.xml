@@ -95,6 +95,17 @@
 			<artifactId>mysql-connector-j</artifactId>
 			<scope>runtime</scope>
 		</dependency>
+		<!-- 数据库迁移：结构变更由 Flyway 管理，不再手写「判存在再 ALTER」的幂等脚本。
+		     flyway-mysql 必须单独加：Flyway 8.2 起 MySQL 支持被拆成独立模块，
+		     只加 core 会在启动时报 Unsupported Database: MySQL 8.0。 -->
+		<dependency>
+			<groupId>org.flywaydb</groupId>
+			<artifactId>flyway-core</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.flywaydb</groupId>
+			<artifactId>flyway-mysql</artifactId>
+		</dependency>
 		<!-- lombok -->
 		<dependency>
 			<groupId>org.projectlombok</groupId>

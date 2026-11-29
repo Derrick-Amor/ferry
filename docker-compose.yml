@@ -54,12 +54,9 @@ services:
       TZ: Asia/Shanghai
     volumes:
       - mysql-data:/var/lib/mysql
-      # 注意目标文件名前缀：initdb.d 按文件名字典序执行，01 必须在 02 之前
-      - ./backend/src/main/resources/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-      - ./backend/src/main/resources/db/data.sql:/docker-entrypoint-initdb.d/02-data.sql:ro
-      # 课程正文（37 章）。之前只在本地手动导入过，导致 down -v 之后知识库是空的；
-      # 放进 initdb 才能保证「一条命令起完整环境」。
-      - ./backend/src/main/resources/db/knowledge_seed.sql:/docker-entrypoint-initdb.d/03-knowledge-seed.sql:ro
+      # 建表与种子数据已交给 Flyway（backend 启动时执行 db/migration 下的 V1..V3），
+      # 这里不再挂 initdb：否则新卷会先建好表，Flyway 只能走 baseline 路径，
+      # 「单一真相源」就名存实亡了。mysql 容器现在只负责把空库建出来（MYSQL_DATABASE）。
     healthcheck:
       # $$ 是 compose 的转义，实际传给容器 shell 的是 $MYSQL_ROOT_PASSWORD
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]

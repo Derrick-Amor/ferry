@@ -19,7 +19,7 @@
 |---|---|
 | 后端 | Java 21、Spring Boot 3.3.4、Spring MVC 三层架构、MyBatis-Plus 3.5.8 |
 | 前端 | Vue 3.4（`<script setup>`）、Vite 5、Pinia、Vue Router 4、Axios |
-| 数据库 | MySQL 8.0，18 张表 / 26 个外键 / 35 个 CHECK 约束 / 71 个索引 |
+| 数据库 | MySQL 8.0，18 张表 / 26 个外键 / 35 个 CHECK 约束 / 71 个索引；结构由 Flyway 管理（V1 是压平基线） |
 | 鉴权 | JWT + 后端拦截器 + 前端路由守卫，三角色 RBAC（学员 / 讲师·企业 / 管理员） |
 | 构建 | Maven（含 wrapper）、npm |
 | 测试 | JUnit 5（补齐中）、pytest 196 条接口用例、Selenium UI 自动化、JMeter 压测 |
@@ -125,8 +125,11 @@ docker compose up -d --build
   其他项目（cpcc、tlias、vote_db 等）冲突。
 - 改了 Java / Vue 代码后执行 `docker compose up -d --build` 重新构建；
   依赖层有缓存，只改业务代码时通常十几秒完成。
-- 停止：`docker compose down`；**连数据一起清空**（下次启动会重新灌种子数据）：
-  `docker compose down -v`。
+- 停止：`docker compose down`；**连数据一起清空**（下次启动由 Flyway 依次执行
+  `db/migration/V1~V3`，自动重建 18 张表并灌入种子数据）：`docker compose down -v`。
+- 清空后**还要补一步**：分块与向量是应用生成的，全新库里知识库分块为 0。
+  用管理员账号各调一次 `POST /api/admin/knowledge/rebuild` 与
+  `POST /api/admin/knowledge/sync-jobs`，助教与岗位问答才能检索到内容。
 
 ### 国内网络环境的两处配置
 

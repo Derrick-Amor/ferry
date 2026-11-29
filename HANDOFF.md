@@ -1,15 +1,15 @@
 # 渡口 Ferry · 项目交接文档
 
 > 写给接手的新对话。读完这份，你应该能在不看历史聊天记录的情况下继续推进。
-> 最后更新：2026-11-30（S5 的 CI 已上线并全绿；此前完成 S4 四项、密码重置加固、岗位问答放宽与追问收敛）
+> 最后更新：2026-11-30（数据库迁移改为 Flyway 并验证通过；此前完成 S5 的 CI 与引用截图、S4 四项、密码重置加固、岗位问答放宽）
 
 ---
 
 ## 0. 五句话确认状态
 
-- **阶段**：S3、S4 全部完成并推送；**S5 进行中**——GitHub Actions CI 已上线并全绿，剩 README 截图与演示 GIF。
+- **阶段**：S3、S4、S5 主体完成；数据库迁移已换成 Flyway（2026-11-30），剩演示 GIF 与若干技术债。
 - **已完成**：S0→S4。S0-S3 是 monorepo 治理与两条 AI 链路（助教双范式、模拟面试）；S4 补了 53 条后端单测、慢 SQL 诊断、列表 Redis 缓存、并发压测对比。S5 的 CI 已上线。岗位问答在 S4 末期放宽为「可追问、可说明、但只认库内记录」。
-- **下一步**：S5 剩余两件（引用溯源截图、演示 GIF）；另有 §八 的若干技术债（Service 返回实体、无迁移框架等）。
+- **下一步**：S5 剩演示 GIF（用户决定暂缓）；另有 §八 的若干技术债（Service 返回实体未走 VO、老库缺补偿等）。
 - **阻塞项**：无。四个容器 healthy；面试出题与评分用 `THUDM/GLM-4-9B-0414`，助教仍用 Qwen2.5-7B（A18 留档 10/10 / 5/5 / 6/6）。测试会话已清理，仅剩 4 条种子/历史记录。
 - **不能做**：不改技术栈（第三节已定死）；**不把练习分当招聘评价**（分数只给学员自己看，招聘方接口已不返回 `interview*`）；不删 `docs/`；不代做 git 推送。
 
@@ -391,6 +391,23 @@ ubuntu runner 上同一个文件是 `100644`，直接 `Permission denied`。
 同理适用于任何要执行的脚本（`scripts/*.sh`、`test/perf_tests/*.py` 若加 shebang 直跑）。
 **判断方法**：`git ls-files -s <file>` 看第一列，`100644` 就是没有执行位。
 
+### 23. Flyway 的占位符替换会撞上正文里的 `${...}`
+
+第一次把 `knowledge_seed.sql` 挂进迁移链，启动直接报：
+
+```
+Unable to parse statement in db/migration/V3__knowledge_seed.sql at line 785
+No value provided for placeholder: ${DB_URL}
+```
+
+原因不是 SQL 写错，而是**课程正文里就写着 `${DB_URL}`、`${DB_PASSWORD}`** 这类示例
+（那一章讲的是配置外置）。Flyway 默认会把 `${}` 当自己的变量去替换，正文里的示例
+被当成了未定义的占位符。
+
+修法：`spring.flyway.placeholder-replacement=false`。本项目一个占位符都不用，
+关掉最省事。**教训**：任何「会解析文本」的工具（Flyway / MyBatis / 模板引擎）
+在遇到教学类语料时都要留意这一点——语料里什么都可能有。
+
 ## 六、目录结构
 
 ```
@@ -404,7 +421,7 @@ ubuntu runner 上同一个文件是 `100644`，直接 `Permission denied`。
 │   │       ├── controller/       AssistantController / AdminKnowledgeController
 │   │       ├── service/          检索、重排、生成、重建、岗位同步、关键词词典
 │   │       ├── dto/ vo/ model/   请求体、引用、命中块、硬条件
-│   ├── src/main/resources/db/    schema.sql(17 表) data.sql knowledge_seed.sql
+│   ├── src/main/resources/db/    migration/V1..V3（Flyway 管理） legacy/s3-interview.sql
 │   ├── settings.xml              阿里云 Maven 镜像
 │   └── Dockerfile
 ├── frontend/                     Vue 3
@@ -686,6 +703,27 @@ python test/s3/qa_retest.py     # 期望 PASS 23 / 23
 注意其中一条抖动：同一轮「库外不编造」曾出现 4/5，原因是模型措辞换成了「未提及」这类
 不在词表里的说法，已把词表放宽到 13 个常见表述，但**这仍是模型非确定性带来的度量噪声**。
 
+### 7.6 数据库迁移约定（Flyway，2026-11-30 起）
+
+| 事项 | 约定 |
+|---|---|
+| 改表 | 新建 `db/migration/V<n>__短说明.sql`，只写增量。**不许改 V1~V3**：Flyway 存了校验和，改了启动直接失败 |
+| 版本号 | 递增整数，不跳号不复用；只追加 |
+| 回滚 | 社区版没有 undo，要回滚就写一个反向迁移 |
+| 从零重建 | `docker compose down -v`，启动时依次跑 V1→V2→V3 |
+| 旧卷 | 非空库走 baseline（`baseline-version=3`），不会被重复建表；S2 及更早的库用 `db/legacy/s3-interview.sql` 补完再 baseline |
+| 种子数据 | 只在空库上跑一次。想重灌就 `down -v`，别指望重跑 V2 |
+| CI | 单测不碰数据库，所以 CI 不跑迁移；迁移的正确性靠「`down -v` + 起容器」验证 |
+
+**V1 是压平基线**：含截至 S3 的全部 18 张表，并去掉了原脚本里的 18 条 `DROP TABLE`
+（留在链里等于给误删数据留后门）。已验证：V1 的 DDL 与迁移前的 `schema.sql`
+逐行比对 409 行、0 处差异。
+
+**`down -v` 之后要补一步**：分块与向量是应用生成的，全新库里 `knowledge_chunk` 是 0。
+需要用 admin 接口各触发一次「全量重建」与「岗位同步」（`POST /api/admin/knowledge/rebuild`、
+`POST /api/admin/knowledge/sync-jobs`），否则助教与岗位问答检索不到内容。这一步以前就有，
+只是从来没人写进文档。
+
 ---
 
 ## 八、已知问题（未修，别以为不存在）
@@ -743,9 +781,9 @@ python test/s3/qa_retest.py     # 期望 PASS 23 / 23
 
 | 想改什么 | 看哪里 |
 |---|---|
-| 建表/改表 | `backend/src/main/resources/db/schema.sql`（18 表，`ai_interview_turn` 必须先于 `ai_interview` 被 DROP） |
-| 种子数据 | `backend/src/main/resources/db/data.sql`（8 账号，口令 123456） |
-| 知识库内容 | `backend/src/main/resources/db/knowledge_seed.sql`（37 章，LLM 生成） |
+| 建表/改表 | 新增一个 `backend/src/main/resources/db/migration/V<n>__<说明>.sql`，**不要改历史文件**（改了 checksum 不匹配，启动直接失败）。命名与约定见 §7.6 |
+| 种子数据 | `db/migration/V2__seed_data.sql`（8 账号，口令 123456） |
+| 知识库内容 | `db/migration/V3__knowledge_seed.sql`（37 章，LLM 生成） |
 | AI 配置 | `application.properties` 的 `spring.ai.*` 与 `ferry.ai.*` 段 |
 | 问答提示词与拒答 | `seb/ai/service/impl/AssistantServiceImpl` |
 | 岗位方向词表（可改配置） | `config/job-category-keywords.json` + `seb/ai/service/JobCategoryDictionary` |

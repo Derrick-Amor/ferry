@@ -3,19 +3,16 @@
 -- ----------------------------------------------------------------------------
 -- 用途：
 --   本脚本用于从零创建一个空白的 Ferry 数据库结构，共 18 张业务表。
---   不含任何业务数据，种子数据请在本脚本执行成功后执行 data.sql。
+--   不含任何业务数据，种子数据由后续的 V2__seed_data.sql / V3__knowledge_seed.sql 负责。
 --
 -- 环境要求：
 --   MySQL 8.0.16 及以上（CHECK 约束自 8.0.16 起才会被真正强制执行；
 --   字符集 utf8mb4_0900_ai_ci 需要 8.0 及以上）。
 --
--- 执行方式（数据库名由部署环境决定，本脚本不含 CREATE DATABASE / USE）：
---   mysql -u<user> -p <db_name> < schema.sql
---   mysql -u<user> -p <db_name> < data.sql
---
--- 执行顺序：
---   1. schema.sql  —— 建表（本文件）
---   2. data.sql    —— 灌入演示种子数据
+-- 执行方式：由 Flyway 在应用启动时执行（classpath:db/migration）。
+--   本文件是压平基线（baseline），已包含截至 S3 的全部结构，不再含 DROP TABLE：
+--   Flyway 只会在空库上跑它一次，DROP 留在链里只会给「误删数据」留后门。
+--   需要从零重建开发库时用 `docker compose down -v`，而不是重跑本脚本。
 --
 -- 设计说明：
 --   * 所有表统一 ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
@@ -37,26 +34,8 @@ SET NAMES utf8mb4;
 -- ---------------------------------------------------------------------------
 -- 清理：按“子表 -> 父表”的顺序删除，保证可重复执行
 -- ---------------------------------------------------------------------------
-DROP TABLE IF EXISTS `knowledge_chunk`;
-DROP TABLE IF EXISTS `knowledge_doc`;
 -- ai_interview_turn 是 ai_interview 的子表，必须先删，否则会报
 -- Cannot drop table 'ai_interview' referenced by a foreign key constraint
-DROP TABLE IF EXISTS `ai_interview_turn`;
-DROP TABLE IF EXISTS `ai_interview`;
-DROP TABLE IF EXISTS `apply`;
-DROP TABLE IF EXISTS `study_record`;
-DROP TABLE IF EXISTS `order_item`;
-DROP TABLE IF EXISTS `orders`;
-DROP TABLE IF EXISTS `job_collect`;
-DROP TABLE IF EXISTS `job_apply`;
-DROP TABLE IF EXISTS `course_collect`;
-DROP TABLE IF EXISTS `cart`;
-DROP TABLE IF EXISTS `resume`;
-DROP TABLE IF EXISTS `job`;
-DROP TABLE IF EXISTS `course_chapter`;
-DROP TABLE IF EXISTS `course`;
-DROP TABLE IF EXISTS `company`;
-DROP TABLE IF EXISTS `user`;
 
 -- ---------------------------------------------------------------------------
 -- 1. user 用户表
