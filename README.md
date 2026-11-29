@@ -6,6 +6,8 @@
 
 项目最初是一个课程作业，现在正在被重构成一个可以公开阅读、可以一键跑起来的工程项目。重构过程记录在 [路线图](#路线图) 里，每一步都有可验证的产出。
 
+[![CI](https://github.com/Derrick-Amor/ferry/actions/workflows/ci.yml/badge.svg)](https://github.com/Derrick-Amor/ferry/actions/workflows/ci.yml)
+
 **仓库**：[github.com/Derrick-Amor/ferry](https://github.com/Derrick-Amor/ferry) ｜
 **工程交接与踩坑记录**：[HANDOFF.md](./HANDOFF.md)（18 条踩坑，接手前值得先看一眼）
 
