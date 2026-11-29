@@ -5,6 +5,7 @@ import seb.common.PageResult;
 import seb.common.Result;
 import seb.dto.OrderCreateDTO;
 import seb.entity.Orders;
+import seb.vo.OrderVO;
 import seb.service.OrderService;
 import org.springframework.web.bind.annotation.*;
 
@@ -25,7 +26,7 @@ public class OrderController {
     }
 
     @GetMapping("/list")
-    public Result<PageResult<Orders>> list(@RequestParam(required = false) Integer status,
+    public Result<PageResult<OrderVO>> list(@RequestParam(required = false) Integer status,
                                            @RequestParam(defaultValue = "1") long page,
                                            @RequestParam(defaultValue = "10") long size) {
         return Result.ok(orderService.list(UserContext.getUserId(), status, page, size));

@@ -1,6 +1,7 @@
 package seb.service;
 
 import seb.common.PageResult;
+import seb.vo.ApplyVO;
 import seb.dto.AuditDTO;
 import seb.entity.Apply;
 
@@ -17,7 +18,7 @@ public interface ApplyService {
      * @param size   每页条数
      * @return 分页结果
      */
-    PageResult<Apply> myList(Long userId, long page, long size);
+    PageResult<ApplyVO> myList(Long userId, long page, long size);
 
     /**
      * 分页查询待审核申请，按下单时间升序（先到先审）。
@@ -26,7 +27,7 @@ public interface ApplyService {
      * @param size 每页条数
      * @return 分页结果
      */
-    PageResult<Apply> pendingList(long page, long size);
+    PageResult<ApplyVO> pendingList(long page, long size);
 
     /**
      * 分页查询已审核申请。
@@ -36,7 +37,7 @@ public interface ApplyService {
      * @param size   每页条数
      * @return 分页结果
      */
-    PageResult<Apply> auditedList(Integer status, long page, long size);
+    PageResult<ApplyVO> auditedList(Integer status, long page, long size);
 
     /**
      * 审核申请，并联动修改课程 / 职位的上下架状态。

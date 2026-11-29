@@ -7,6 +7,7 @@ import seb.dto.CourseApplyDTO;
 import seb.dto.CourseQuery;
 import seb.dto.StudyProgressDTO;
 import seb.entity.Course;
+import seb.vo.CourseVO;
 import seb.service.CourseService;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -24,7 +25,7 @@ public class CourseController {
     private CourseService courseService;
 
     @GetMapping("/list")
-    public Result<PageResult<Course>> list(CourseQuery query) {
+    public Result<PageResult<CourseVO>> list(CourseQuery query) {
         return Result.ok(courseService.pageQuery(query));
     }
 
@@ -45,7 +46,7 @@ public class CourseController {
     }
 
     @GetMapping("/mine")
-    public Result<List<Course>> mine() {
+    public Result<List<CourseVO>> mine() {
         return Result.ok(courseService.myCourses(UserContext.getUserId()));
     }
 

@@ -1,6 +1,7 @@
 package seb.service;
 
 import seb.common.PageResult;
+import seb.vo.OrderVO;
 import seb.entity.Orders;
 
 import java.util.List;
@@ -29,7 +30,7 @@ public interface OrderService {
      * @param size   每页条数
      * @return 分页结果
      */
-    PageResult<Orders> list(Long userId, Integer status, long page, long size);
+    PageResult<OrderVO> list(Long userId, Integer status, long page, long size);
 
     /**
      * 订单详情，含明细。

@@ -10,6 +10,7 @@ import seb.auth.UserContext;
 import seb.common.BusinessException;
 import seb.common.PageResult;
 import seb.common.cache.ListCache;
+import seb.vo.CourseVO;
 import seb.dto.CourseApplyDTO;
 import seb.dto.CourseQuery;
 import seb.dto.StudyProgressDTO;
@@ -60,11 +61,11 @@ public class CourseServiceImpl extends ServiceImpl<CourseMapper, Course> impleme
     @Resource private OrderItemMapper orderItemMapper;
 
     @Override
-    public PageResult<Course> pageQuery(CourseQuery query) {
+    public PageResult<CourseVO> pageQuery(CourseQuery query) {
         // 列表 + total 一起缓存：一次翻页两条 SQL（COUNT + LIMIT），
         // 只缓存其中一条等于白省，还多一个不一致窗口。详见 ListCache 的类注释。
         String fingerprint = listCache.fingerprint(query);
-        PageResult<Course> cached = listCache.get(CACHE_NS, fingerprint, Course.class);
+        PageResult<CourseVO> cached = listCache.get(CACHE_NS, fingerprint, CourseVO.class);
         if (cached != null) {
             return cached;
         }
@@ -90,7 +91,8 @@ public class CourseServiceImpl extends ServiceImpl<CourseMapper, Course> impleme
             wrapper.orderBy(true, asc, Course::getListTime);
         }
         Page<Course> page = this.page(new Page<>(query.getPage(), query.getSize()), wrapper);
-        PageResult<Course> result = PageResult.of(page);
+        PageResult<CourseVO> result = new PageResult<>(
+                page.getRecords().stream().map(CourseVO::of).toList(), page.getTotal());
         listCache.put(CACHE_NS, fingerprint, result);
         return result;
     }
@@ -149,7 +151,7 @@ public class CourseServiceImpl extends ServiceImpl<CourseMapper, Course> impleme
     }
 
     @Override
-    public List<Course> myCourses(Long userId) {
+    public List<CourseVO> myCourses(Long userId) {
         List<Orders> orders = ordersMapper.selectList(
                 new LambdaQueryWrapper<Orders>()
                         .eq(Orders::getUserId, userId)
@@ -163,8 +165,9 @@ public class CourseServiceImpl extends ServiceImpl<CourseMapper, Course> impleme
                 .distinct().collect(Collectors.toList());
         if (courseIds.isEmpty()) return new ArrayList<>();
         return this.list(new LambdaQueryWrapper<Course>()
-                .in(Course::getId, courseIds)
-                .eq(Course::getStatus, 1));
+                        .in(Course::getId, courseIds)
+                        .eq(Course::getStatus, 1))
+                .stream().map(CourseVO::of).toList();
     }
 
     /**

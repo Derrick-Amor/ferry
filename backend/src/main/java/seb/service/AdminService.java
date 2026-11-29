@@ -1,6 +1,9 @@
 package seb.service;
 
 import seb.common.PageResult;
+import seb.vo.CourseVO;
+import seb.vo.JobVO;
+import seb.vo.OrderVO;
 import seb.entity.Course;
 import seb.entity.Job;
 import seb.entity.Orders;
@@ -42,7 +45,7 @@ public interface AdminService {
      * @param size    每页条数
      * @return 分页结果
      */
-    PageResult<Orders> orderList(Integer status, String keyword, long page, long size);
+    PageResult<OrderVO> orderList(Integer status, String keyword, long page, long size);
 
     /**
      * 订单详情，含明细。
@@ -77,7 +80,7 @@ public interface AdminService {
      * @param size    每页条数
      * @return 分页结果
      */
-    PageResult<Course> courseList(Integer status, String keyword, long page, long size);
+    PageResult<CourseVO> courseList(Integer status, String keyword, long page, long size);
 
     /**
      * 分页查询职位。
@@ -88,5 +91,5 @@ public interface AdminService {
      * @param size    每页条数
      * @return 分页结果
      */
-    PageResult<Job> jobList(Integer status, String keyword, long page, long size);
+    PageResult<JobVO> jobList(Integer status, String keyword, long page, long size);
 }

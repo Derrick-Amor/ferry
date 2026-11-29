@@ -6,6 +6,9 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.springframework.stereotype.Service;
 import seb.common.BusinessException;
 import seb.common.PageResult;
+import seb.vo.CourseVO;
+import seb.vo.JobVO;
+import seb.vo.OrderVO;
 import seb.entity.Course;
 import seb.entity.Job;
 import seb.entity.OrderItem;
@@ -66,13 +69,13 @@ public class AdminServiceImpl implements AdminService {
     }
 
     @Override
-    public PageResult<Orders> orderList(Integer status, String keyword, long page, long size) {
+    public PageResult<OrderVO> orderList(Integer status, String keyword, long page, long size) {
         LambdaQueryWrapper<Orders> wrapper = new LambdaQueryWrapper<>();
         if (status != null) wrapper.eq(Orders::getStatus, status);
         if (StrUtil.isNotBlank(keyword)) wrapper.like(Orders::getOrderNo, keyword);
         wrapper.orderByDesc(Orders::getCreateTime);
         Page<Orders> p = ordersMapper.selectPage(new Page<>(page, size), wrapper);
-        return PageResult.of(p);
+        return new PageResult<>(p.getRecords().stream().map(OrderVO::of).toList(), p.getTotal());
     }
 
     @Override
@@ -106,22 +109,22 @@ public class AdminServiceImpl implements AdminService {
     }
 
     @Override
-    public PageResult<Course> courseList(Integer status, String keyword, long page, long size) {
+    public PageResult<CourseVO> courseList(Integer status, String keyword, long page, long size) {
         LambdaQueryWrapper<Course> wrapper = new LambdaQueryWrapper<>();
         if (status != null) wrapper.eq(Course::getStatus, status);
         if (StrUtil.isNotBlank(keyword)) wrapper.like(Course::getCourseName, keyword);
         wrapper.orderByDesc(Course::getCreateTime);
         Page<Course> p = courseMapper.selectPage(new Page<>(page, size), wrapper);
-        return PageResult.of(p);
+        return new PageResult<>(p.getRecords().stream().map(CourseVO::of).toList(), p.getTotal());
     }
 
     @Override
-    public PageResult<Job> jobList(Integer status, String keyword, long page, long size) {
+    public PageResult<JobVO> jobList(Integer status, String keyword, long page, long size) {
         LambdaQueryWrapper<Job> wrapper = new LambdaQueryWrapper<>();
         if (status != null) wrapper.eq(Job::getStatus, status);
         if (StrUtil.isNotBlank(keyword)) wrapper.like(Job::getJobName, keyword);
         wrapper.orderByDesc(Job::getCreateTime);
         Page<Job> p = jobMapper.selectPage(new Page<>(page, size), wrapper);
-        return PageResult.of(p);
+        return new PageResult<>(p.getRecords().stream().map(JobVO::of).toList(), p.getTotal());
     }
 }

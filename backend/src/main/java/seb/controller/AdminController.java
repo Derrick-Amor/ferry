@@ -5,6 +5,9 @@ import seb.common.Result;
 import seb.entity.Course;
 import seb.entity.Job;
 import seb.entity.Orders;
+import seb.vo.CourseVO;
+import seb.vo.JobVO;
+import seb.vo.OrderVO;
 import seb.service.AdminService;
 import seb.vo.UserVO;
 import org.springframework.web.bind.annotation.*;
@@ -36,7 +39,7 @@ public class AdminController {
     }
 
     @GetMapping("/order/list")
-    public Result<PageResult<Orders>> orderList(@RequestParam(required = false) Integer status,
+    public Result<PageResult<OrderVO>> orderList(@RequestParam(required = false) Integer status,
                                                 @RequestParam(required = false) String keyword,
                                                 @RequestParam(defaultValue = "1") long page,
                                                 @RequestParam(defaultValue = "10") long size) {
@@ -61,7 +64,7 @@ public class AdminController {
     }
 
     @GetMapping("/course/list")
-    public Result<PageResult<Course>> courseList(@RequestParam(required = false) Integer status,
+    public Result<PageResult<CourseVO>> courseList(@RequestParam(required = false) Integer status,
                                                  @RequestParam(required = false) String keyword,
                                                  @RequestParam(defaultValue = "1") long page,
                                                  @RequestParam(defaultValue = "10") long size) {
@@ -69,7 +72,7 @@ public class AdminController {
     }
 
     @GetMapping("/job/list")
-    public Result<PageResult<Job>> jobList(@RequestParam(required = false) Integer status,
+    public Result<PageResult<JobVO>> jobList(@RequestParam(required = false) Integer status,
                                            @RequestParam(required = false) String keyword,
                                            @RequestParam(defaultValue = "1") long page,
                                            @RequestParam(defaultValue = "10") long size) {

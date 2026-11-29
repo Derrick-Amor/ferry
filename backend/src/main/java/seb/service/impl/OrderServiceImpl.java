@@ -17,6 +17,7 @@ import seb.mapper.CourseMapper;
 import seb.mapper.OrderItemMapper;
 import seb.mapper.OrdersMapper;
 import seb.service.OrderService;
+import seb.vo.OrderVO;
 
 import jakarta.annotation.Resource;
 
@@ -77,13 +78,13 @@ public class OrderServiceImpl extends ServiceImpl<OrdersMapper, Orders> implemen
     }
 
     @Override
-    public PageResult<Orders> list(Long userId, Integer status, long page, long size) {
+    public PageResult<OrderVO> list(Long userId, Integer status, long page, long size) {
         LambdaQueryWrapper<Orders> wrapper = new LambdaQueryWrapper<Orders>()
                 .eq(Orders::getUserId, userId)
                 .orderByDesc(Orders::getCreateTime);
         if (status != null) wrapper.eq(Orders::getStatus, status);
         Page<Orders> p = this.page(new Page<>(page, size), wrapper);
-        return PageResult.of(p);
+        return new PageResult<>(p.getRecords().stream().map(OrderVO::of).toList(), p.getTotal());
     }
 
     @Override

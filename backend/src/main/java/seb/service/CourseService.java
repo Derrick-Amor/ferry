@@ -1,6 +1,7 @@
 package seb.service;
 
 import seb.common.PageResult;
+import seb.vo.CourseVO;
 import seb.dto.CourseApplyDTO;
 import seb.dto.CourseQuery;
 import seb.dto.StudyProgressDTO;
@@ -20,7 +21,7 @@ public interface CourseService {
      * @param query 查询条件
      * @return 分页结果
      */
-    PageResult<Course> pageQuery(CourseQuery query);
+    PageResult<CourseVO> pageQuery(CourseQuery query);
 
     /**
      * 课程详情，含章节列表与当前用户是否已可学习。
@@ -53,7 +54,7 @@ public interface CourseService {
      * @param userId 用户ID
      * @return 课程列表
      */
-    List<Course> myCourses(Long userId);
+    List<CourseVO> myCourses(Long userId);
 
     /**
      * 上报学习进度（不存在则新建；免费课首次学习会累加报名人数）。

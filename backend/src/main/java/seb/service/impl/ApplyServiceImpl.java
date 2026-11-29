@@ -9,6 +9,7 @@ import seb.auth.UserContext;
 import seb.common.BusinessException;
 import seb.common.PageResult;
 import seb.common.cache.ListCache;
+import seb.vo.ApplyVO;
 import seb.dto.AuditDTO;
 import seb.entity.Apply;
 import seb.entity.Course;
@@ -33,25 +34,25 @@ public class ApplyServiceImpl extends ServiceImpl<ApplyMapper, Apply> implements
     @Resource private JobMapper jobMapper;
 
     @Override
-    public PageResult<Apply> myList(Long userId, long page, long size) {
+    public PageResult<ApplyVO> myList(Long userId, long page, long size) {
         Page<Apply> p = this.page(new Page<>(page, size),
                 new LambdaQueryWrapper<Apply>()
                         .eq(Apply::getApplicantId, userId)
                         .orderByDesc(Apply::getCreateTime));
-        return PageResult.of(p);
+        return new PageResult<>(p.getRecords().stream().map(ApplyVO::of).toList(), p.getTotal());
     }
 
     @Override
-    public PageResult<Apply> pendingList(long page, long size) {
+    public PageResult<ApplyVO> pendingList(long page, long size) {
         Page<Apply> p = this.page(new Page<>(page, size),
                 new LambdaQueryWrapper<Apply>()
                         .eq(Apply::getStatus, 0)
                         .orderByAsc(Apply::getCreateTime));
-        return PageResult.of(p);
+        return new PageResult<>(p.getRecords().stream().map(ApplyVO::of).toList(), p.getTotal());
     }
 
     @Override
-    public PageResult<Apply> auditedList(Integer status, long page, long size) {
+    public PageResult<ApplyVO> auditedList(Integer status, long page, long size) {
         LambdaQueryWrapper<Apply> wrapper = new LambdaQueryWrapper<>();
         if (status != null) {
             wrapper.eq(Apply::getStatus, status);
@@ -60,7 +61,7 @@ public class ApplyServiceImpl extends ServiceImpl<ApplyMapper, Apply> implements
         }
         wrapper.orderByDesc(Apply::getAuditTime);
         Page<Apply> p = this.page(new Page<>(page, size), wrapper);
-        return PageResult.of(p);
+        return new PageResult<>(p.getRecords().stream().map(ApplyVO::of).toList(), p.getTotal());
     }
 
     /**
