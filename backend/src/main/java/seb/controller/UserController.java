@@ -48,6 +48,18 @@ public class UserController {
         return Result.ok();
     }
 
+    /**
+     * 申请重置密码的短信验证码。
+     *
+     * <p>与 {@code /forgotPassword} 拆成两步：这一步只证明「手机号在手」，
+     * 并且可以按手机号限频；真正改密码要带着验证码来。
+     */
+    @PostMapping("/passwordResetCode")
+    public Result<Void> sendPasswordResetCode(@Validated @RequestBody PasswordResetCodeDTO dto) {
+        userService.sendPasswordResetCode(dto.getPhone());
+        return Result.ok();
+    }
+
     @PostMapping("/forgotPassword")
     public Result<Void> forgotPassword(@Validated @RequestBody ForgotPasswordDTO dto) {
         userService.forgotPassword(dto);

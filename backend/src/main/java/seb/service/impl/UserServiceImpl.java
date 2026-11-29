@@ -14,6 +14,7 @@ import seb.dto.UpdateUserInfoDTO;
 import seb.entity.User;
 import seb.mapper.UserMapper;
 import seb.service.UserService;
+import seb.service.VerificationCodeService;
 import seb.vo.UserVO;
 
 import jakarta.annotation.Resource;
@@ -30,6 +31,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
 
     @Resource
     private JwtUtil jwtUtil;
+
+    @Resource
+    private VerificationCodeService verificationCodeService;
 
     @Override
     public void register(RegisterDTO dto) {
@@ -122,7 +126,16 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     public void forgotPassword(ForgotPasswordDTO dto) {
         User user = this.getOne(new QueryWrapper<User>().eq("phone", dto.getPhone()));
         if (user == null) throw new BusinessException("该手机号未注册");
+        // 关键的一步：没有它，知道手机号就等于拥有该账号（S4 安全项 B1）
+        verificationCodeService.verifyAndConsume(dto.getPhone(), dto.getCode());
         user.setPassword(BCrypt.hashpw(dto.getNewPassword(), BCrypt.gensalt()));
         this.updateById(user);
+    }
+
+    @Override
+    public void sendPasswordResetCode(String phone) {
+        // 不在这里校验「手机号是否已注册」：注册状态是账号信息，不该由这个公开接口透露。
+        // 未注册的手机号也照常签发，只是永远用不上，攻击者拿不到任何有效信息。
+        verificationCodeService.send(phone);
     }
 }

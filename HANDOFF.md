@@ -1,14 +1,14 @@
 # 渡口 Ferry · 项目交接文档
 
 > 写给接手的新对话。读完这份，你应该能在不看历史聊天记录的情况下继续推进。
-> 最后更新：2026-11-29（S3 已推送；S4 完成单测 46 条 + 慢 SQL 诊断 + 列表缓存，只剩压测）
+> 最后更新：2026-11-29（S3 已推送；S4 完成单测 53 条 + 慢 SQL 诊断 + 列表缓存 + 密码重置加固，只剩压测）
 
 ---
 
 ## 0. 五句话确认状态
 
-- **阶段**：S3 已提交并推送；S4 已完成单测（46 条，`mvn test` 全绿）、慢 SQL 诊断、列表缓存，只剩压测对比。
-- **已完成**：S0→S3。后端面试链路（18 表 / 增量迁移 / 出题 / 追问 / 评分 / 报告 / 状态机）与前端（会话页 / 报告页 / 我的面试 / 企业端与投递页脱钩）。设计与验收文档在 `docs/s3/`，复测脚本 `test/s3/qa_retest.py`。S4 已补 46 条后端单测（`backend/src/test/`），课程/岗位列表加了 Redis 缓存（`seb/common/cache/ListCache`）。
+- **阶段**：S3 已提交并推送；S4 已完成单测（53 条，`mvn test` 全绿）、慢 SQL 诊断、列表缓存，只剩压测对比。
+- **已完成**：S0→S3。后端面试链路（18 表 / 增量迁移 / 出题 / 追问 / 评分 / 报告 / 状态机）与前端（会话页 / 报告页 / 我的面试 / 企业端与投递页脱钩）。设计与验收文档在 `docs/s3/`，复测脚本 `test/s3/qa_retest.py`。S4 已补 53 条后端单测（`backend/src/test/`），课程/岗位列表加了 Redis 缓存（`seb/common/cache/ListCache`）。
 - **下一步**：S4 最后一项——虚拟线程压测对比；之后进 S5 展示。
 - **阻塞项**：无。四个容器 healthy；面试出题与评分用 `THUDM/GLM-4-9B-0414`，助教仍用 Qwen2.5-7B（A18 留档 10/10 / 5/5 / 6/6）。测试会话已清理，仅剩 4 条种子/历史记录。
 - **不能做**：不改技术栈（第三节已定死）；**不把练习分当招聘评价**（分数只给学员自己看，招聘方接口已不返回 `interview*`）；不删 `docs/`；不代做 git 推送。
@@ -58,7 +58,7 @@
 | S2-B | 37 章正文生成 + 分块向量化入库（**165 块**） | ✅ 已推送 |
 | S2-C | 智能助教：学习答疑（生成式）+ 岗位咨询（RAG，含引用）+ 前端 | ✅ 已提交（3 个 commit） |
 | S3 | 模拟面试改造成练习工具（动态出题 / 追问 / rubric 证据报告 / 与投递解耦） | ✅ 完成并推送（复测 23/23） |
-| S4 | JUnit 单测（46 条）、慢 SQL 诊断、Redis 列表缓存、压测对比 | 🔄 前三项完成，压测待做 |
+| S4 | JUnit 单测（53 条）、慢 SQL 诊断、Redis 列表缓存、压测对比 | 🔄 前三项完成，压测待做 |
 | S5 | README 精修、演示 GIF、GitHub Actions | ⏳ 待做 |
 
 **提交记录**（S2-C 三个提交在本地 `main`，**未推远端**；**S3 尚未 commit，32 项改动在工作区**，拆分建议见 §7.1）：
@@ -487,7 +487,7 @@ python test/s3/qa_retest.py     # 期望 PASS 23 / 23
 
 ### 7.2 进行中：S4 质量
 
-**已完成（2026-11-29）：后端单测 46 条，`mvn test` 由红转绿**
+**已完成（2026-11-29）：后端单测 53 条，`mvn test` 由红转绿**
 
 | 测试类 | 条数 | 覆盖的行为 |
 |---|---|---|
@@ -496,6 +496,7 @@ python test/s3/qa_retest.py     # 期望 PASS 23 / 23
 | `KnowledgeRetrievalServiceImplTest` | 9 | 同岗位多块只留最高分、课程块不参与去重、条件过滤、空 jobId 不查库、按去重 id 批量查一次 |
 | `AssistantServiceImplTest` | 9 | 超预算从最旧丢、最后一轮无条件保留、空白跳过、剥引用只作用于助手消息（§五 第 18 条回归） |
 | `ListCacheTest` | 7 | 指纹稳定/不串味、命中返回、未命中回源、TTL 与版本号进 key、Redis 故障后短路 30s、开关关闭时不碰 Redis |
+| `VerificationCodeServiceTest` | 7 | 6 位码与 5 分钟 TTL、60s 限频、发送失败回滚、一次性消费、码错不删码、过期、错 5 次作废 |
 
 - **测试门先修好了**：仓库里唯一那个 `@SpringBootTest contextLoads` 需要模型 Key + MySQL + Redis，
   本地 `mvn test` 必红。改名 `SmartEduBackendApplicationIT` 后 surefire 不再收它
@@ -530,6 +531,22 @@ python test/s3/qa_retest.py     # 期望 PASS 23 / 23
 - 翻页（page=1/2）与关键词（`keyword=Java`）在 Redis 里是三把独立的 key，不串味；
 - `mvn test` 46/46；`qa_retest.py` 23/23。
 
+#### 密码重置加固（2026-11-29，修 §八 B1）
+
+原实现 `forgotPassword` 只凭手机号就把密码改掉——知道手机号等于拥有该账号。
+现在拆成两步：
+
+| 接口 | 作用 | 防线 |
+|---|---|---|
+| `POST /api/user/passwordResetCode` | 按手机号签发 6 位验证码 | 同一手机号 60s 只能发一次（`SETNX` + TTL）；发送失败回滚验证码与冷却 |
+| `POST /api/user/forgotPassword` | 带 `phone + code + newPassword` 重置 | 验证码 5 分钟过期、**校验通过即删除**（不可重放）、同一个码最多试 5 次 |
+
+- 验证码存 Redis（`ferry:pwd-code:*`），不落库：短命数据用 TTL 表达过期最干净。
+- 通道抽成 `SmsSender` 接口，当前实现 `LoggingSmsSender` 把码打进 WARN 日志
+  （`docker compose logs backend | grep '[sms]'`）；上线换真实短信服务，只换这一个 Bean。
+- **不按「手机号是否注册」区分响应**：未注册的号也照常签发，避免这个公开接口变成注册状态探测器。
+- 验证码走日志这件事本身是条已知问题（见 §八）：日志有容器权限就能读到。
+
 #### 慢 SQL 诊断（2026-11-29，只读，未改代码）
 
 数据量：`knowledge_chunk` 265 / `knowledge_doc` 87 / `job` 50 / `course_chapter` 37 / `user` 8。
@@ -548,7 +565,7 @@ python test/s3/qa_retest.py     # 期望 PASS 23 / 23
 ### 7.3 再之后：S5 展示
 
 - README 精修（现在的「两种问答范式」那节是全文最值钱的部分，可以再补一张截图）、演示 GIF、GitHub Actions CI。
-- **S2-C 的 3 个 commit 与 S3 的全部改动都还没推远端**（S3 甚至还没 commit）；是否提交与 push 由作者决定。
+- 推送状态：S2-C、S3 与 S4 的全部提交都已推送到 `origin/main`（2026-11-29）。
 
 ### 7.4 刚完成：S3 模拟面试（复测 23/23，不要重做）
 
@@ -566,7 +583,7 @@ python test/s3/qa_retest.py     # 期望 PASS 23 / 23
 
 | 问题 | 严重度 | 位置 |
 |---|---|---|
-| `forgotPassword` 只凭手机号就能重置密码，无验证码 | **高（越权）** | `UserService.forgotPassword` |
+| 短信验证码走日志（`LoggingSmsSender`），上线前必须换真实通道 | 中 | 换实现即可，业务代码不动；日志里有容器权限就能读到码 |
 | 结构化过滤只认已映射的关键词 | 中 | `JobQueryParser.CATEGORY_KEYWORDS`；「管理」「策划」这类没映射的方向词不会被当条件 |
 | 只匹配到城市、方向却对不上时仍会作答 | 中 | `AssistantServiceImpl.prepareJob`；命中城市即答，模型需自行说明最接近的是哪些 |
 | 语料覆盖不全：37 章正文里没有「重载 / 多态」等基础概念 | 低 | LLM 生成时漏掉的；学习答疑已不依赖它，影响主要在课程原文检索 |

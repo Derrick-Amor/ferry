@@ -61,6 +61,8 @@ public class JwtInterceptor implements HandlerInterceptor {
     private boolean isPublic(HttpServletRequest request, String path) {
         if ("/api/user/register".equals(path) || "/api/user/login".equals(path)) return true;
         if ("/api/user/forgotPassword".equals(path)) return true;
+        // 发验证码也必须是未登录可访问：忘记密码的人本来就登不进来
+        if ("/api/user/passwordResetCode".equals(path)) return true;
         if ("GET".equalsIgnoreCase(request.getMethod())) {
             if ("/api/course/list".equals(path) || path.matches("/api/course/\\d+")) return true;
             if ("/api/job/list".equals(path) || path.matches("/api/job/\\d+")) return true;

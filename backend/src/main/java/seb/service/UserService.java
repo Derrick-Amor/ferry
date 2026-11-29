@@ -62,4 +62,11 @@ public interface UserService {
      * @param dto 手机号与新密码
      */
     void forgotPassword(ForgotPasswordDTO dto);
+
+    /**
+     * 给已注册手机号签发重置验证码。
+     *
+     * @param phone 手机号
+     */
+    void sendPasswordResetCode(String phone);
 }
