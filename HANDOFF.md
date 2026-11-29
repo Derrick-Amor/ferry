@@ -621,7 +621,24 @@ python test/s3/qa_retest.py     # 期望 PASS 23 / 23
   能跑的只有纯单测；`SmartEduBackendApplicationIT` 故意以 `IT` 结尾不被 surefire 收集。
 - 踩过的坑见 §五 第 22 条（`mvnw` 缺执行位，本地过、CI 红）。
 
-**待做**：README 补引用溯源截图、演示 GIF。
+**已完成：引用溯源截图**（`docs/images/assistant-citations.png`，README「两种问答范式」一节引用）
+
+怎么复现（下次 UI 改了要重截）：
+
+1. 用 `scripts/eval_assistant.py` 的 `login` + `ask` 取一次**真实**的岗位问答
+   （回答 + citations + topScore），不要手写假数据；
+2. 把 token 与这条会话写进一个临时 `__probe.html`
+   （`localStorage.ferry_token` + `sessionStorage['ferry_chat:job:-']`），
+   `docker compose cp` 进 frontend 容器的 `/usr/share/nginx/html/`；
+3. 用 CDP 驱动 Chrome（严格按 §五 第 17 条三条规矩：唯一端口/profile、每个等待带超时、
+   finally 必杀进程）：打开探针 → 自动跳到 `/assistant` → 点「问岗位」→ 等 `.cite-chip`
+   出现 → 点第一条展开原文 → `Page.captureScreenshot`；
+4. 面板有个 `min-height` 会把输入框压到页底，截图会留大片空白——先把它设成 `auto`，
+   再按 `.source` 的 `getBoundingClientRect().bottom` 裁切；
+5. **跑完必须删掉 `__probe.html`**：nginx 的 SPA 回退会让这个 URL 之后仍返回 200，
+   `ls` 确认比 `curl` 可靠。
+
+**待做**：演示 GIF（用户决定先不做，等集中投简历时再录）。
 
 推送状态：S2-C、S3、S4、S5 的全部提交都已推送到 `origin/main`。
 

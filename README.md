@@ -253,6 +253,11 @@ ferry/
 引用不是模型「说」出来的，而是检索结果本身：SSE 的第一个事件就是 `citations`，
 模型再怎么编也改不了它。
 
+![岗位咨询：回答里的引用标号与展开后的岗位原文](docs/images/assistant-citations.png)
+
+上图点开的是第一条引用的原文——公司、岗位、城市、薪资、学历、经验、方向都来自
+`job` 表里那条记录，末尾可以直接跳到岗位详情页。
+
 岗位方向词表放在 `config/job-category-keywords.json`，**改词只需要
 `docker compose restart backend`，不用重建镜像**；在架岗位每天凌晨自动同步一次
 （内容没变就是空跑，不会白烧 embedding）。
