@@ -507,7 +507,22 @@ python test/s3/qa_retest.py     # 期望 PASS 23 / 23
   拒答 5/5、答疑 6/6，与 S3 基线逐项相同。
 
 **待做**
-- 慢 SQL、Redis 缓存、虚拟线程压测对比（JMeter 脚本在 `test/perf_tests`）。
+- Redis 缓存、虚拟线程压测对比（JMeter 脚本在 `test/perf_tests`）。
+
+#### 慢 SQL 诊断（2026-11-29，只读，未改代码）
+
+数据量：`knowledge_chunk` 265 / `knowledge_doc` 87 / `job` 50 / `course_chapter` 37 / `user` 8。
+`performance_schema.events_statements_summary_by_digest` 累积统计 + 逐条 `EXPLAIN`：
+
+| 结论 | 证据 |
+|---|---|
+| **当前没有慢查询** | 业务查询均值全部 < 20ms；最慢的 76ms 是迁移脚本的 `EXECUTE st`（一次性）；`knowledge_chunk` 的 12.6ms 是重建索引时的批量写 |
+| **索引都命中了** | course 列表走 `idx_course_status` + `Backward index scan`（无 filesort）；岗位按城市走 `idx_job_city`；面试轮次走 `uk_turn_interview_seq`（复合索引，`ORDER BY seq` 不排序）；我的面试走 `idx_ai_interview_user` |
+| **成本在调用次数，不在单条** | `course` 列表 3106 次 + `COUNT(*)` 3109 次 ≈ 每次翻页两条 SQL，**没有缓存**（同一次请求里的 count 与 list 各打一次） |
+| **结构性风险：前导通配符** | `job_category LIKE '%后端%'` 用不上索引（EXPLAIN `filtered=11.11%`、`Using where`）。50 条无感，几千条会退化成扫表——与 §13 的「条件下推到向量索引」是同一件事 |
+
+结论：S4 的「慢 SQL」在这个数据量下没有可优化对象，真正待办是**加缓存**（下一项）；
+索引层面只需在岗位量级上去之后，把城市/方向条件从 `LIKE` 换成等值或倒排。
 
 ### 7.3 再之后：S5 展示
 
