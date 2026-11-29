@@ -48,7 +48,19 @@ public class AssistantServiceImpl implements AssistantService {
     private static final int SOURCE_TYPE_JOB = 2;
 
     /** 岗位链路资料不足时的固定回答 */
-    private static final String JOB_REJECT_ANSWER = "系统里暂时没有符合条件的岗位。";
+    /** 与岗位完全无关时的引导语：放宽的是「问岗位但库里没有」，不是「什么都答」 */
+    private static final String JOB_OFF_TOPIC_ANSWER =
+            "我只回答与岗位、招聘相关的问题。想了解在招职位、薪资范围或任职要求，可以直接问我。";
+
+    /** 连一条岗位记录都取不到时的兜底 */
+    private static final String JOB_EMPTY_ANSWER =
+            "系统里目前没有可用的岗位记录，暂时没法回答这个问题。";
+
+    /** 「这句话是不是在问岗位」的词表。只用于区分「问岗位但库里没有」和「根本没问岗位」 */
+    private static final List<String> JOB_INTENT_WORDS = List.of(
+            "岗位", "职位", "招聘", "招人", "在招", "工作", "薪资", "工资", "待遇",
+            "要求", "学历", "经验", "公司", "企业", "实习", "校招", "应届",
+            "福利", "期权", "股票", "远程", "办公", "面试", "简历", "职业");
 
     /** 摘要长度 */
     private static final int EXCERPT_LEN = 120;
@@ -183,44 +195,127 @@ public class AssistantServiceImpl implements AssistantService {
      * @return 会话
      */
     private Session prepareJob(AssistantChatDTO dto) {
-        String query = buildRetrievalQuery(dto.getQuestion(), dto.getHistory());
-        // 岗位库里只有几十个分块，索性全取回来再做结构化过滤：
-        // 如果只取 top8，一旦城市/方向条件把前 8 条全筛掉，就会误判成「没有岗位」，
-        // 而实际上第 9 条就是他要的。岗位涨到几千条时再改成索引级过滤。
-        JobCriteria criteria = jobQueryParser.parse(dto.getQuestion());
+        String question = dto.getQuestion();
+        String query = buildRetrievalQuery(question, dto.getHistory());
+        JobCriteria criteria = jobQueryParser.parse(question);
+        boolean followUp = isFollowUp(question, dto.getHistory());
+
+        // 最后一道边界：与岗位完全无关的提问不硬答。
+        // 放宽的是「问岗位但库里没对上」，不是「问什么答什么」——
+        // 否则「今天天气」也会被塞一堆岗位记录。
+        if (!followUp && !criteria.hasAny() && !hasJobIntent(question)) {
+            log.info("[assistant] scope=job 非岗位提问，引导");
+            return new Session(List.of(), Flux.just(JOB_OFF_TOPIC_ANSWER), true, 0, 0d, chatModel);
+        }
+
         List<ChunkHit> hits = knowledgeRetrievalService.retrieve(
                 query, SOURCE_TYPE_JOB, criteria, jobTopK, topN);
-        double topScore = hits.isEmpty() ? 0d : rawTopScore(hits.get(0));
+        JobAnswerMode mode = JobAnswerMode.EXACT;
 
-        // 带硬条件时：命中即答，不再用相关度阈值二次否定——
-        // 用户问的是「杭州的岗位」，只要确实有杭州的岗位，就该列出来，
-        // 哪怕问句本身很泛、语义分数不高。
-        boolean reject = hits.isEmpty() || (!criteria.hasAny() && shouldReject(hits));
-        if (reject) {
-            log.info("[assistant] scope=job 拒答 条件={} 命中={} 分={}",
-                    criteria, hits.size(), hits.isEmpty() ? "-" : String.format("%.4f", topScore));
-            return new Session(List.of(), Flux.just(JOB_REJECT_ANSWER), true, hits.size(), topScore, chatModel);
+        // 条件太严导致空集：摘掉硬条件再取一次，用来说明「没有完全符合的，但库里有这些」。
+        // 原来这种情况直接拒答，等于把「条件不符」和「没有岗位」混成一件事。
+        if (hits.isEmpty() && criteria.hasAny()) {
+            hits = knowledgeRetrievalService.retrieve(query, SOURCE_TYPE_JOB, null, jobTopK, topN);
+            mode = JobAnswerMode.NO_EXACT_MATCH;
+        }
+        if (hits.isEmpty()) {
+            log.info("[assistant] scope=job 库里无任何岗位记录 条件={}", criteria);
+            return new Session(List.of(), Flux.just(JOB_EMPTY_ANSWER), true, 0, 0d, chatModel);
+        }
+
+        double topScore = rawTopScore(hits.get(0));
+        // 没有硬条件、相关度又低：仍然作答，但要求模型先声明不确定。
+        // 阈值从「闸门」降级成「语气」——它衡量的是像不像，不是该不该答。
+        if (!criteria.hasAny() && shouldReject(hits)) {
+            mode = JobAnswerMode.LOW_CONFIDENCE;
         }
 
         List<CitationVO> citations = new ArrayList<>(hits.size());
         for (ChunkHit hit : hits) {
             citations.add(toCitation(hit));
         }
-        log.info("[assistant] scope=job 作答 引用={} 条 top={}",
-                citations.size(), String.format("%.4f", topScore));
+        log.info("[assistant] scope=job 作答 模式={} 追问={} 引用={} 条 top={}",
+                mode, followUp, citations.size(), String.format("%.4f", topScore));
 
         ChatClient.ChatClientRequestSpec spec = chatClientBuilder.build()
                 .prompt()
-                .system(buildJobPrompt(hits));
+                .system(buildJobPrompt(hits, mode, criteria, followUp));
 
         List<Message> history = toMessages(dto.getHistory(), true);
         if (!history.isEmpty()) {
             spec.messages(history);
         }
-        spec.user(dto.getQuestion());
+        spec.user(question);
 
         Flux<String> answer = spec.stream().content().timeout(Duration.ofSeconds(90));
         return new Session(citations, answer, false, hits.size(), topScore, chatModel);
+    }
+
+    /**
+     * 本次回答处于哪种「放宽」状态。
+     */
+    private enum JobAnswerMode {
+        /** 条件命中，照常作答 */
+        EXACT,
+        /** 没有完全符合条件的岗位，改为「说明差异 + 列出最接近的」 */
+        NO_EXACT_MATCH,
+        /** 没有硬条件且相关度偏低，回答但要声明不确定 */
+        LOW_CONFIDENCE
+    }
+
+    /**
+     * 是不是一句追问。
+     *
+     * <p>判定与 {@code buildRetrievalQuery} 保持一致：有历史、且（短句 或 含指代词）。
+     * 追问不再用相关度阈值否决——「那它呢？」这种句子和任何岗位都不像，
+     * 拿它当闸门是错配（HANDOFF §五 第 14 条实测过疑问句分数系统性偏低）。
+     *
+     * @param question 当前提问
+     * @param history  历史对话
+     * @return true 表示这是追问
+     */
+    private boolean isFollowUp(String question, List<AssistantChatDTO.Turn> history) {
+        if (history == null || history.isEmpty() || question == null) {
+            return false;
+        }
+        String q = question.trim();
+        return q.length() <= 15 || FOLLOW_UP_TOKENS.stream().anyMatch(q::contains);
+    }
+
+    /**
+     * 问题里是否出现岗位相关的词。
+     *
+     * @param question 提问
+     * @return true 表示在问岗位相关的事
+     */
+    private boolean hasJobIntent(String question) {
+        if (question == null) {
+            return false;
+        }
+        return JOB_INTENT_WORDS.stream().anyMatch(question::contains);
+    }
+
+    /**
+     * 把硬条件写成人话，供「没有完全符合」那一段使用。
+     *
+     * @param criteria 条件
+     * @return 形如「城市=杭州，方向=后端开发」
+     */
+    private static String describeCriteria(JobCriteria criteria) {
+        List<String> parts = new ArrayList<>();
+        if (criteria.getCity() != null && !criteria.getCity().isBlank()) {
+            parts.add("城市=" + criteria.getCity());
+        }
+        if (!criteria.getCategories().isEmpty()) {
+            parts.add("方向=" + String.join("/", criteria.getCategories()));
+        }
+        if (criteria.getExperience() != null && !criteria.getExperience().isBlank()) {
+            parts.add("经验=" + criteria.getExperience());
+        }
+        if (criteria.isInternOnly()) {
+            parts.add("只要实习");
+        }
+        return parts.isEmpty() ? "（无硬条件）" : String.join("，", parts);
     }
 
     /**
@@ -233,17 +328,36 @@ public class AssistantServiceImpl implements AssistantService {
      * @param hits 命中的岗位块
      * @return system prompt
      */
-    private String buildJobPrompt(List<ChunkHit> hits) {
+    private String buildJobPrompt(List<ChunkHit> hits, JobAnswerMode mode,
+                                  JobCriteria criteria, boolean followUp) {
         StringBuilder sb = new StringBuilder(1024);
-        sb.append("你是「渡口 Ferry」的岗位顾问。你只能依据下面提供的岗位记录回答，不能使用记录以外的信息。\n\n")
-                .append("输出格式（必须遵守）：\n")
-                .append("1. 每句结论后面标引用编号，写成「…… [1]」；多条依据写「…… [1][2]」。\n")
+        sb.append("你是「渡口 Ferry」的岗位顾问。你可以像正常的对话助手一样和用户来回讨论，")
+                .append("但事实只能来自下面提供的岗位记录：不能用记录以外的信息，也不能用行业常识补全。\n\n")
+                .append("事实规则（必须遵守）：\n")
+                .append("1. 提到某个具体岗位时，句末标引用编号，写成「…… [1]」；对比多条写「…… [1][2]」。\n")
                 .append("2. 编号只能是记录里出现过的 [1]~[").append(hits.size()).append("]，不许编造。\n")
-                .append("3. 记录里没有的字段（薪资、城市、学历、经验、公司），不要猜，也不要用行业常识补充。\n")
-                .append("4. 没有符合条件的岗位时，只回答一句：「系统里暂时没有符合条件的岗位。」\n")
-                .append("5. 可以帮用户对比多条岗位，但只能基于记录里的字段。\n")
-                .append("6. 用中文，控制在 300 字以内。\n\n")
-                .append("岗位记录：\n");
+                .append("3. 记录里没有的字段（薪资、城市、学历、经验、公积金、团队规模、加班情况等），")
+                .append("不要猜，直接说「这条记录里没有写」。\n")
+                .append("4. 可以做判断和建议（比如哪条更适合应届生），但要说明依据是记录里的哪几个字段。\n")
+                .append("5. 用中文，控制在 300 字以内。\n\n")
+                .append("对话规则：\n")
+                .append(followUp
+                        ? "6. 用户在追问。接着上文回答，不要要求他重复已经说过的条件。\n"
+                        : "6. 这是新问题，可以正常展开。\n")
+                .append("7. 指代不明时（比如「它」可能指多条岗位），先问清是哪一条，不要自己挑一个。\n\n");
+
+        if (mode == JobAnswerMode.NO_EXACT_MATCH) {
+            sb.append("本轮没有完全符合用户条件的记录（用户条件：")
+                    .append(describeCriteria(criteria)).append("）。\n")
+                    .append("请这样组织回答：先说「没有完全符合").append(describeCriteria(criteria))
+                    .append("的岗位」，再列出下面最接近的记录，并逐条说明差在哪个条件上。")
+                    .append("不要把不符合的说成符合。\n\n");
+        } else if (mode == JobAnswerMode.LOW_CONFIDENCE) {
+            sb.append("下面这些记录与问题的相关度不高。请先声明「库里没有特别对口的」，")
+                    .append("再基于记录回答确实能回答的部分；不要为了凑答案把不相关的说成相关。\n\n");
+        }
+
+        sb.append("岗位记录：\n");
         for (int i = 0; i < hits.size(); i++) {
             ChunkHit hit = hits.get(i);
             sb.append('[').append(i + 1).append("] 《").append(hit.getTitle()).append("》\n")

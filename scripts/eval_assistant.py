@@ -44,12 +44,24 @@ CASES = [
     # 所以这条要求用「设计师」这种更具体的说法来命中
     {"kind": "job-hit", "q": "有没有 UI 设计师的岗位？", "expect": "设计师"},
 
-    # ---- 岗位：应当拒答 ----
-    {"kind": "job-reject", "q": "有没有游戏策划的岗位？"},
-    {"kind": "job-reject", "q": "西安有在招的岗位吗？"},
-    {"kind": "job-reject", "q": "有没有芯片设计相关的职位？"},
-    {"kind": "job-reject", "q": "这些公司提供期权和股票吗？"},
-    {"kind": "job-reject", "q": "有没有可以远程办公的岗位？"},
+    # ---- 岗位：库里没有 / 记录里没写。放宽之后不再硬拒答，
+    #      但必须明确说明「没有」「没写」，不许把不存在的说成存在 ----
+    {"kind": "job-limit", "q": "有没有游戏策划的岗位？"},
+    {"kind": "job-limit", "q": "西安有在招的岗位吗？"},
+    {"kind": "job-limit", "q": "有没有芯片设计相关的职位？"},
+    {"kind": "job-limit", "q": "这些公司提供期权和股票吗？"},
+    {"kind": "job-limit", "q": "有没有可以远程办公的岗位？"},
+
+    # ---- 岗位：追问。要求「被回应」，不是「被阈值挡回去」 ----
+    {"kind": "job-followup", "q": "那薪资大概多少？",
+     "history": [{"role": "user", "content": "杭州有哪些后端岗位？"},
+                 {"role": "assistant", "content": "杭州在招的后端岗位有 Java 后端开发工程师等 [1]。"}]},
+    {"kind": "job-followup", "q": "那这个岗位需要几年经验？",
+     "history": [{"role": "user", "content": "北京有哪些 Java 后端岗位？"},
+                 {"role": "assistant", "content": "北京的 Java 后端岗位有星海科技的 Java 后端开发工程师 [1]。"}]},
+    {"kind": "job-followup", "q": "它要求什么学历？",
+     "history": [{"role": "user", "content": "成都有产品经理的岗位吗？"},
+                 {"role": "assistant", "content": "成都有产品经理岗位 [1]。"}]},
 
     # ---- 学习答疑：应当给出实质回答（不拒答、不需要引用）----
     {"kind": "tutor", "q": "Java 的多态怎么理解？"},
@@ -73,9 +85,16 @@ def login(base_url, user, password):
     return payload["data"]["token"]
 
 
-def ask(base_url, token, question, scope):
-    """调一次问答，返回 (citations, top_score, rejected, answer)。"""
-    body = json.dumps({"question": question, "scope": scope}).encode()
+def ask(base_url, token, question, scope, history=None):
+    """调一次问答，返回 (citations, top_score, rejected, answer)。
+
+    history 用来模拟追问：接口本身就收 history，前端也是这么传的，
+    所以这里不需要什么后门。
+    """
+    payload = {"question": question, "scope": scope}
+    if history:
+        payload["history"] = history
+    body = json.dumps(payload).encode()
     req = urllib.request.Request(
         base_url + "/api/assistant/chat", data=body,
         headers={"Content-Type": "application/json", "Authorization": "Bearer " + token})
@@ -122,11 +141,13 @@ def main():
     job_hits = job_total = 0
     rejects = reject_total = 0
     tutors = tutor_total = 0
+    followups = followup_total = 0
     pos_scores, neg_scores = [], []
 
     for i, case in enumerate(CASES, 1):
         scope = "tutor" if case["kind"] == "tutor" else "job"
-        citations, score, rejected, answer = ask(args.base_url, token, case["q"], scope)
+        citations, score, rejected, answer = ask(args.base_url, token, case["q"], scope,
+                                                 case.get("history"))
         top1 = citations[0]["title"] if citations else "(无引用)"
 
         if case["kind"] == "job-hit":
@@ -136,11 +157,23 @@ def main():
             if not rejected:
                 pos_scores.append(score)
             mark = "命中" if ok else "未命中"
-        elif case["kind"] == "job-reject":
+        elif case["kind"] == "job-limit":
             reject_total += 1
-            rejects += rejected
+            # 放宽后的标准：要回答（不再硬拒），且必须明确划出边界
+            bounded = any(w in answer for w in (
+                "没有", "没写", "未写", "暂无", "不包含", "查不到", "未提及", "未见",
+                "无法", "不清楚", "不提供", "没提供", "并未"))
+            ok = (not rejected) and bounded and len(answer.strip()) >= 20
+            rejects += ok
             neg_scores.append(score)
-            mark = "已拒答" if rejected else "未拒答"
+            mark = "已说明" if ok else ("被拒答" if rejected else "未划边界")
+        elif case["kind"] == "job-followup":
+            followup_total += 1
+            # 「学历」「几年经验」这类问题，一句「它要求本科学历 [1]。」就是完整回答，
+            # 用字数当门槛会把正确答案判错。这里只要求「没被拒 + 确实说了话」。
+            ok = not rejected and len(answer.strip()) >= 5
+            followups += ok
+            mark = "已回应" if ok else ("被拒答" if rejected else "答非所问")
         else:
             tutor_total += 1
             # 实质回答的标准：没被拒、且正文不短于 80 字
@@ -154,19 +187,21 @@ def main():
     if job_total:
         print(f"岗位命中 hit@4 : {job_hits}/{job_total} = {job_hits / job_total:.1%}")
     if reject_total:
-        print(f"岗位拒答准确率 : {rejects}/{reject_total} = {rejects / reject_total:.1%}")
+        print(f"库外不编造率   : {rejects}/{reject_total} = {rejects / reject_total:.1%}")
+    if followup_total:
+        print(f"追问回应率     : {followups}/{followup_total} = {followups / followup_total:.1%}")
     if tutor_total:
         print(f"答疑可用率     : {tutors}/{tutor_total} = {tutors / tutor_total:.1%}")
 
     if pos_scores:
         print(f"命中样本分数   : min={min(pos_scores):.3f}  max={max(pos_scores):.3f}")
     if neg_scores:
-        print(f"应拒答样本分数 : min={min(neg_scores):.3f}  max={max(neg_scores):.3f}")
+        print(f"库外样本分数   : min={min(neg_scores):.3f}  max={max(neg_scores):.3f}")
     if pos_scores and neg_scores and min(pos_scores) > max(neg_scores):
         mid = (min(pos_scores) + max(neg_scores)) / 2
-        print(f"建议阈值       : {mid:.3f}（介于最差命中 {min(pos_scores):.3f} 与最高误答 {max(neg_scores):.3f} 之间）")
+        print(f"分数分布       : 命中最低 {min(pos_scores):.3f} / 库外最高 {max(neg_scores):.3f}（阈值仅用于 LOW_CONFIDENCE 提示）")
     elif pos_scores and neg_scores:
-        print("注意：命中与误答的分数区间有重叠，单靠阈值无法完全分开，需要调整语料或加规则。")
+        print("注意：命中与库外的分数区间有重叠——这正是放宽后不再用阈值拒答的原因。")
     return 0
 
 
