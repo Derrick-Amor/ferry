@@ -194,7 +194,6 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
             vo.setUserId(ja.getUserId());
             User u = userMapper.selectById(ja.getUserId());
             vo.setNickname(u != null ? u.getNickname() : null);
-            vo.setUsername(u != null ? u.getUsername() : null);
             vo.setPhone(u != null ? u.getPhone() : null);
             vo.setEmail(u != null ? u.getEmail() : null);
             vo.setApplyStatus(ja.getStatus());

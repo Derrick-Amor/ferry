@@ -55,7 +55,7 @@ onMounted(loadJobs)
           </thead>
           <tbody>
             <tr v-for="a in applicants" :key="a.applyId">
-              <td>{{ a.nickname || a.username }}</td>
+              <td>{{ a.nickname || '未设置昵称' }}</td>
               <td>
                 <div>{{ a.phone || '—' }}</div>
                 <div class="text-muted" style="font-size:12px">{{ a.email || '—' }}</div>

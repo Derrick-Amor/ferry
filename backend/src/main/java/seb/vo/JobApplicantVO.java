@@ -8,9 +8,9 @@ import java.time.LocalDateTime;
 /**
  * 候选人视图（企业端看投递者）。
  *
- * <p>注意这里的取舍：{@code phone} / {@code email} 是<b>有意</b>暴露给招聘方的——
- * 企业要联系候选人。但 {@code username} 是登录名，其实没必要给；等前端确认没有人
- * 依赖它之后再删，现在先保持原样（这次只换类型，不动字段）。
+ * <p>字段取舍：{@code phone} / {@code email} 是<b>有意</b>暴露给招聘方的——企业要
+ * 联系候选人。但登录名不给：它是账号凭证的一半，不该出现在招聘方的列表里。
+ * 昵称为空时前端显示「未设置昵称」，而不是退回登录名。
  *
  * <p>简历两字段用字段级 NON_NULL：候选人没带简历时，原实现不放这两个键。
  */
@@ -22,8 +22,6 @@ public class JobApplicantVO {
     private Long userId;
 
     private String nickname;
-
-    private String username;
 
     private String phone;
 
