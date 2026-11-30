@@ -14,7 +14,7 @@ from qa_interview_e2e import http, sse, sse_events, walk_keys, walk_key_prefix  
 
 BASE = os.getenv("S3_BASE", "http://localhost:8088")
 JOB_ID = int(os.getenv("S3_JOB_ID", "1"))
-PW = "".join(map(chr, [55, 48, 48, 50, 49, 52]))
+PW = "123456"  # 与 db/migration/V5__fix_seed_passwords.sql 固定的种子口令一致
 DISCLAIMER = "本报告由 AI 依据你的回答生成，仅用于个人练习，不构成任何招聘结论；招聘方看不到本页内容。"
 
 RESULTS = []
