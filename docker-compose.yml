@@ -127,6 +127,9 @@ services:
       DB_PASSWORD: ${MYSQL_PASSWORD:?请在 .env 中设置 MYSQL_PASSWORD}
       JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
       JWT_EXPIRE: ${JWT_EXPIRE:-86400}
+      # 启动时是否自动建向量索引（默认 true）。CI 没有模型 Key，设为 false，
+      # 否则 RedisVectorStore 初始化会调 embedding 接口探测维度直接失败。
+      FERRY_AI_VECTORSTORE_INIT_SCHEMA: ${FERRY_AI_VECTORSTORE_INIT_SCHEMA:-true}
       # 向量库地址（容器内走服务名，不经过宿主机）
       REDIS_HOST: redis
       REDIS_PORT: "6379"

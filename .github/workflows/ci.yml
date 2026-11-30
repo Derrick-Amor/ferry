@@ -93,7 +93,7 @@ jobs:
       # 缺一个就直接报错退出。CI 的容器是一次性的，这里给的是假值，不是密钥。
       - name: 准备 .env
         run: |
-          printf 'MYSQL_ROOT_PASSWORD=ci_root_pwd\nMYSQL_PASSWORD=ci_app_pwd\nJWT_SECRET=ci_only_not_a_real_secret_0123456789\nSILICONFLOW_API_KEY=sk-placeholder\n' > .env
+          printf 'MYSQL_ROOT_PASSWORD=ci_root_pwd\nMYSQL_PASSWORD=ci_app_pwd\nJWT_SECRET=ci_only_not_a_real_secret_0123456789\nSILICONFLOW_API_KEY=sk-placeholder\nFERRY_AI_VECTORSTORE_INIT_SCHEMA=false\n' > .env
 
       - name: 构建并启动依赖
         run: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build mysql redis backend

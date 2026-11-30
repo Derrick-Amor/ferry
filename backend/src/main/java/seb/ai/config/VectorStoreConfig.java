@@ -90,11 +90,12 @@ public class VectorStoreConfig {
     public RedisVectorStore ferryVectorStore(JedisPooled jedis,
                                              EmbeddingModel embeddingModel,
                                              @Value("${spring.ai.vectorstore.redis.index-name:ferry-knowledge}") String indexName,
-                                             @Value("${spring.ai.vectorstore.redis.prefix:ferry:chunk:}") String prefix) {
+                                             @Value("${spring.ai.vectorstore.redis.prefix:ferry:chunk:}") String prefix,
+                                             @Value("${ferry.ai.vectorstore.initialize-schema:true}") boolean initializeSchema) {
         return RedisVectorStore.builder(jedis, embeddingModel)
                 .indexName(indexName)
                 .prefix(prefix)
-                .initializeSchema(true)
+                .initializeSchema(initializeSchema)
                 .metadataFields(
                         RedisVectorStore.MetadataField.numeric("docId"),
                         RedisVectorStore.MetadataField.numeric("chunkId"),
