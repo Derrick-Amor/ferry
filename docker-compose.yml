@@ -147,6 +147,9 @@ services:
     volumes:
       # 用户上传的简历落在卷里，容器重建不丢
       - uploads-data:/app/uploads
+      # 章节示例视频随仓库走、只读挂载：命名卷在 down -v 后会清空，
+      # 但学习页的章节地址是种子数据里写死的，视频必须一直在
+      - ./backend/uploads/video:/app/uploads/video:ro
       # 岗位关键词表（只读挂载）：把「调词」从「改代码重新构建」降级成「改文件重启」
       - ./config:/app/config:ro
     healthcheck:

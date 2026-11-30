@@ -20,6 +20,7 @@ async function onLogout() { await auth.logout(); router.push('/') }
         <template v-if="auth.role === 0">
           <router-link to="/user/my-course">我的课程</router-link>
           <router-link to="/job/my-applications">我的投递</router-link>
+          <router-link to="/job/favorites">我的收藏</router-link>
           <router-link to="/cart">购物车</router-link>
           <router-link to="/order">我的订单</router-link>
         </template>

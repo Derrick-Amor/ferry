@@ -163,6 +163,26 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
     }
 
     @Override
+    public List<JobVO> myCollections(Long userId) {
+        List<JobCollect> collects = jobCollectMapper.selectList(
+                new LambdaQueryWrapper<JobCollect>()
+                        .eq(JobCollect::getUserId, userId)
+                        .orderByDesc(JobCollect::getCreateTime));
+        if (collects == null || collects.isEmpty()) return new ArrayList<>();
+        // 保留「最近收藏在前」的顺序：listByIds 出来的是主键序，得按收藏顺序重排
+        List<Long> jobIds = collects.stream().map(JobCollect::getJobId).toList();
+        java.util.Map<Long, JobVO> byId = this.listByIds(jobIds).stream()
+                .map(JobVO::of)
+                .collect(java.util.stream.Collectors.toMap(JobVO::getId, v -> v));
+        List<JobVO> result = new ArrayList<>();
+        for (Long id : jobIds) {
+            JobVO vo = byId.get(id);
+            if (vo != null) result.add(vo);
+        }
+        return result;
+    }
+
+    @Override
     public List<JobVO> myJobs(Long userId) {
         List<Apply> applies = applyMapper.selectList(
                 new LambdaQueryWrapper<Apply>()

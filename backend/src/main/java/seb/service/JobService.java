@@ -70,6 +70,14 @@ public interface JobService {
     List<JobVO> myJobs(Long userId);
 
     /**
+     * 我收藏的岗位。
+     *
+     * @param userId 用户ID
+     * @return 按收藏时间倒序；没有收藏时返回空列表
+     */
+    List<JobVO> myCollections(Long userId);
+
+    /**
      * 查询某职位的候选人列表，含简历与面试结果。
      *
      * @param userId 当前用户（企业）ID

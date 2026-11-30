@@ -55,6 +55,10 @@ function fmt(t) { return t ? String(t).replace('T', ' ').slice(0, 19) : '—' }
           <button v-if="order.status === 0" class="btn btn-danger" @click="onCancel">取消订单</button>
         </div>
       </div>
+      <!-- 演示环境没有接支付渠道：这里说明白，免得看的人以为是真实扣款 -->
+      <p v-if="order.status === 0" class="text-muted" style="margin-top:10px; font-size:12px">
+        演示环境：支付为模拟操作，不接入第三方支付渠道，点击后订单直接置为已支付。
+      </p>
     </div>
   </div>
 </template>

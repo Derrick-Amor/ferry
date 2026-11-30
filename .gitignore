@@ -36,6 +36,9 @@ application-prod.properties
 # ===== 运行时数据 =====
 **/uploads/*
 !**/uploads/.gitkeep
+# 章节示例视频要随仓库走，否则新环境拉下来学习页全是坏链接
+!**/uploads/video/
+!**/uploads/video/*.mp4
 logs/
 *.log
 

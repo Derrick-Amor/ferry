@@ -46,6 +46,11 @@ public class JobController {
         return Result.ok();
     }
 
+    @GetMapping("/my/collections")
+    public Result<List<JobVO>> myCollections() {
+        return Result.ok(jobService.myCollections(UserContext.getUserId()));
+    }
+
     @GetMapping("/my")
     public Result<List<JobVO>> my() {
         return Result.ok(jobService.myJobs(UserContext.getUserId()));

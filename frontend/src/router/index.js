@@ -15,6 +15,7 @@ const routes = [
   { path: '/job/apply', component: () => import('@/views/job/JobApply.vue'), meta: { requiresAuth: true, roles: [1] } },
   { path: '/job/applicants', component: () => import('@/views/job/JobApplicants.vue'), meta: { requiresAuth: true, roles: [1] } },
   { path: '/job/my-applications', component: () => import('@/views/job/MyApplications.vue'), meta: { requiresAuth: true, roles: [0] } },
+  { path: '/job/favorites', component: () => import('@/views/job/JobFavorites.vue'), meta: { requiresAuth: true } },
   { path: '/job/:id', component: () => import('@/views/job/JobDetail.vue') },
   // 面试：列表页必须排在 /interview/:id 之前，否则 "my" 会被当成 id
   { path: '/interview/my', name: 'InterviewList', component: () => import('@/views/interview/InterviewList.vue'), meta: { requiresAuth: true, roles: [0] } },
