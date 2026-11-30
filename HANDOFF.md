@@ -728,7 +728,7 @@ python test/s3/qa_retest.py     # 期望 PASS 23 / 23
   三维分（技术 50% / 表达 25% / 匹配 25%）由权重算出而非模型自由心证——这是全文最值得讲的一段。
 - 练习与投递解耦：企业端接口不再返回 `interview*`，学员投递页整块撤掉面试信息；报告里的分数招聘方看不到。
 - 文档：`docs/s3/prd.md`（含 §0 实施期决策变更）、`docs/s3/architecture.md`、`docs/s3/qa-report.md`；
-  复测脚本 `test/s3/qa_retest.py`。新增第 18 张表 `ai_interview_turn`，迁移脚本 `db/migration/s3-interview.sql` 可重复执行。
+  复测脚本 `test/s3/qa_retest.py`。新增第 18 张表 `ai_interview_turn`，迁移脚本 `db/legacy/s3-interview.sql` 可重复执行（已不参与 Flyway 链，见 §7.6）。
 - 实施期踩过的坑（详见 §五 第 19~21 条）：6s 评分超时贴线、失败比例守门导致死锁、7B 在短答案上 JSON 崩、备用题库与空 Key 启动。
 
 ### 7.5 已实现：岗位问答放宽（首问与追问都放宽）
@@ -755,7 +755,12 @@ python test/s3/qa_retest.py     # 期望 PASS 23 / 23
   退回全库检索，不让追问直接失答。
 - 设计稿 `docs/s4/job-qa-followup.md` 已全部落地。
 
-**回归**（2026-11-29 实测）：岗位命中 10/10、库外不编造 5/5、追问回应 4/4、答疑可用 6/6。
+**回归**（2026-11-30 实测）：岗位命中 10/10、库外不编造 5/5、追问回应 4/4、答疑可用 6/6。
+
+> **读数注意**：这几个指标带模型方差。同一天连跑两次，追问回应出现过 3/4 → 4/4，
+> 库外不编造出现过 4/5 → 5/5。单次不达标不等于回归，先看具体是哪条、失败原因是
+> 「没答」还是「措辞不在词表里」。用例 `job-limit` 的判定依赖关键词，
+> 模型把「没有写」说成「未提及」时会被误判——词表已扩到 13 种说法，但仍有噪声。
 其中一条是「锚定」用例：带 `contextJobIds` 追问，断言引用必须全部落在锚定的岗位里。
 
 **探针发现的一个真问题**：同一句「它要求几年经验？」，锚到岗位 10 时模型答
@@ -902,7 +907,7 @@ Service 不再直接返回实体，统一返回 `seb.vo` 下的视图对象：
 | 前端反代 | `frontend/nginx.conf`（动态 DNS，别改回静态） |
 | 接口约定 | `seb/controller/*.java` + 前端 `src/api/*.js` |
 | S3 面试链路 | `seb/interview/`（Controller / Service / 提示词 / 评分 / 报告 / 状态机），`application.properties` 的 `ferry.ai.interview.*` |
-| S3 建表与迁移 | `db/migration/s3-interview.sql`（可重复执行）、`schema.sql` 的 15-b 表 |
+| S3 建表与迁移 | `db/legacy/s3-interview.sql`（历史归档，可重复执行）；现行结构见 `db/migration/V1` |
 | S3 备用题库 | `config/interview-fallback-questions.json`（4 主题×2 题 + 3 追问模板，启动时校验） |
 | S3 前端 | `views/interview/*`、`components/InterviewStartDialog.vue`、`api/interview.js`、`utils/sse.js` |
 | S3 需求/设计/验收 | `docs/s3/prd.md`、`docs/s3/architecture.md`、`docs/s3/qa-report.md` |

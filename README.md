@@ -9,7 +9,13 @@
 [![CI](https://github.com/Derrick-Amor/ferry/actions/workflows/ci.yml/badge.svg)](https://github.com/Derrick-Amor/ferry/actions/workflows/ci.yml)
 
 **仓库**：[github.com/Derrick-Amor/ferry](https://github.com/Derrick-Amor/ferry) ｜
-**工程交接与踩坑记录**：[HANDOFF.md](./HANDOFF.md)（18 条踩坑，接手前值得先看一眼）
+**工程交接与踩坑记录**：[HANDOFF.md](./HANDOFF.md)（23 条踩坑，接手前值得先看一眼）
+
+**如果只看三处**：
+
+1. [同一个入口，两种问答范式](#同一个入口两种问答范式)——为什么岗位咨询必须带引用、学习答疑不能带
+2. [`scripts/eval_assistant.py`](./scripts/eval_assistant.py)——25 条黄金集、四项指标，都可以自己跑一遍
+3. [路线图](#路线图)——每一阶段都有可验证的产出，不是功能清单
 
 ---
 
@@ -32,22 +38,25 @@
 
 ### 前置条件
 
-- JDK 17 或以上（推荐 21）
-- Maven 3.9+
-- Node.js 18+
-- MySQL 8.0+
+- **推荐路径**：Docker Desktop，`docker compose up -d` 一条命令起完整环境
+- **本机路径**：JDK 21、Maven 3.9+、Node 18+、MySQL 8.0+
 
-### 1. 建库并导入数据
+### 1. 建库
+
+数据库结构由 **Flyway** 管理（`backend/src/main/resources/db/migration/V1~V3`），
+建表与种子数据都在后端启动时按版本顺序执行。**不要再手工导入 SQL**——
+原来 README 里那两条 `mysql < schema.sql` 已经随着迁移改造删掉了。
+
+走 Docker 的话这一步不用管，`docker compose up -d` 会建好空库再交给 Flyway。
+
+本机跑只需要建一个空库：
 
 ```bash
 mysql -uroot -p -e "CREATE DATABASE ferry CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
-
-mysql -uroot -p --default-character-set=utf8mb4 ferry < backend/src/main/resources/db/schema.sql
-mysql -uroot -p --default-character-set=utf8mb4 ferry < backend/src/main/resources/db/data.sql
 ```
 
-> 两个脚本都可重复执行，不会因重复跑而报错或产生重复数据。
-> `--default-character-set=utf8mb4` 不能省，否则中文会乱码。
+> 首启会多花几秒执行 V1~V3。想从零重来就删库重建，**不要重跑 `V1`**：
+> 它没有 `DROP TABLE`，在已有库上执行会直接报「表已存在」。
 
 ### 2. 配置环境变量
 

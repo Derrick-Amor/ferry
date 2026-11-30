@@ -1,5 +1,10 @@
 # 渡口 Ferry · S3 模拟面试系统设计
 
+> **历史设计文档（2026-11-29，S3 阶段）**：文中提到的 `db/schema.sql`、`db/data.sql`、
+> `db/migration/s3-interview.sql` 已在 2026-11-30 的 Flyway 改造中改名/移动，
+> 现行结构见 `backend/src/main/resources/db/migration/`。本文保留原样，仅作设计记录。
+
+
 | 项 | 值 |
 |---|---|
 | 阶段 | S3 |
