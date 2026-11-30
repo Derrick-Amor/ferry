@@ -861,6 +861,23 @@ docker compose up -d                 # 回到只暴露 8088 的常态
 要么 `down -v` 重建。它不幂等——同一份库跑第二次，「注册成功」那几条会因为
 用户名已存在而失败。
 
+**已接入 CI**（2026-11-30）：`.github/workflows/ci.yml` 新增 `api` 作业，每次推送自动跑这
+196 条。跑通它比预期曲折，记下来免得下次重踩：
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| 后端 240 秒未就绪 | `RedisVectorStore.initializeSchema(true)` 启动时要调一次 embedding 探测维度，CI 只有占位 Key → 401 → Bean 建不出来 | 参数化 `ferry.ai.vectorstore.initialize-schema`，CI 设 false |
+| 退出码 2、没有任何 FAILED | 收集阶段就中断：用例要 `pandas`，`test/ui_tests` 还要 `selenium` | 装 pandas+openpyxl，并 `--ignore=test/ui_tests` |
+| 看不到失败原因 | 日志接口需要鉴权 | 结果写 Step Summary，失败行打成注解（注解 API 可匿名读） |
+
+作业实测：3 分 19 秒（含构建镜像），`196 passed in 2.74s`。
+本地同样一套要 7 分半——差在 Windows 上 Docker 的端口转发延迟（约 70ms/请求），
+不是用例本身慢。
+
+**遗留**：CI 环境的向量索引没有初始化，所以 CI 不覆盖检索链路；那部分仍靠
+`eval_assistant.py` 在本地带真 Key 验证。要把检索也纳入 CI，得配一个模型 Key 的
+GitHub Secret，代价是每次推送都消耗 embedding 配额。
+
 **跑通顺带抓到两个真 bug：**
 
 1. **免费/付费判定反了**。DDL 注释写「0免费 1付费」，但代码与前端一直是「1免费 0付费」

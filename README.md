@@ -28,7 +28,7 @@
 | 数据库 | MySQL 8.0，18 张表 / 26 个外键 / 35 个 CHECK 约束 / 71 个索引；结构由 Flyway 管理（V1 是压平基线） |
 | 鉴权 | JWT + 后端拦截器 + 前端路由守卫，三角色 RBAC（学员 / 讲师·企业 / 管理员） |
 | 构建 | Maven（含 wrapper）、npm |
-| 测试 | JUnit 5（补齐中）、pytest 196 条接口用例、Selenium UI 自动化、JMeter 压测 |
+| 测试 | JUnit 5、pytest 196 条接口用例（CI 每次推送都跑）、Selenium UI 自动化、JMeter 压测 |
 | 部署 | Docker Compose（4 容器：mysql / redis / backend / frontend） |
 | AI | Spring AI 1.0 + 硅基流动：bge-m3 向量、bge-reranker-v2-m3 重排、Qwen2.5-7B 生成 |
 
