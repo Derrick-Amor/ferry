@@ -73,3 +73,59 @@ jobs:
       - name: 构建
         working-directory: frontend
         run: npm run build
+
+  # 接口层回归：196 条 pytest 用例跑在真实的 compose 环境上。
+  #
+  # 为什么单测绿了还要这一条：单测全是 Mock，接不到 SQL、事务、拦截器、
+  # 序列化这几层——今天发现的「未映射路径返回 500」「免费/付费判定反了」
+  # 两个 bug，单测一条都抓不到，全是这 196 条里的。
+  #
+  # 为什么只起 mysql / redis / backend：用例走 8080 直连后端，不需要 Nginx，
+  # 也就不用白等一次前端构建。
+  api:
+    name: 接口 · pytest 196
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # compose 里 JWT_SECRET / MYSQL_PASSWORD / MYSQL_ROOT_PASSWORD 是必填（用了 :? 语法），
+      # 缺一个就直接报错退出。CI 的容器是一次性的，这里给的是假值，不是密钥。
+      - name: 准备 .env
+        run: |
+          printf 'MYSQL_ROOT_PASSWORD=ci_root_pwd\nMYSQL_PASSWORD=ci_app_pwd\nJWT_SECRET=ci_only_not_a_real_secret_0123456789\nSILICONFLOW_API_KEY=sk-placeholder\n' > .env
+
+      - name: 构建并启动依赖
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build mysql redis backend
+
+      # 后端要等 Flyway 跑完 V1~V5、Spring 起来才有响应。
+      # 直接轮询 /api/course/list：它同时依赖 MySQL（查表）与 Redis（列表缓存），
+      # 两个都通了才会返回 200，比只看端口更接近「真的能用」。
+      - name: 等待后端就绪
+        run: |
+          for i in $(seq 1 80); do
+            if curl -fsS "http://localhost:8080/api/course/list?page=1&size=1" > /dev/null 2>&1; then
+              echo "后端就绪，用时约 $((i * 3)) 秒"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::后端 240 秒内未就绪"
+          docker compose logs --no-color --tail=200 backend
+          exit 1
+
+      - name: 安装 pytest 依赖
+        run: pip install pytest requests openpyxl
+
+      - name: 跑接口用例
+        run: python -m pytest test/ -q --tb=short
+
+      # 失败时把后端日志打出来：只看 pytest 的 401/500 没法定位，
+      # 真正的堆栈在后端日志里。
+      - name: 失败时导出后端日志
+        if: failure()
+        run: docker compose logs --no-color --tail=300 backend
+
+      - name: 收尾
+        if: always()
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml down -v
