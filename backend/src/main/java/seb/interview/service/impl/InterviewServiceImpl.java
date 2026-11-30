@@ -628,7 +628,7 @@ public class InterviewServiceImpl implements InterviewService {
     // ------------------------------------------------------------------
 
     @Override
-    public SseEmitter streamReport(Long userId, Long id) {
+    public SseEmitter streamReport(Long userId, Long id, boolean force) {
         state.assertRole(UserContext.getRole());
         AiInterview interview = state.loadOwned(userId, id);
 
@@ -651,7 +651,7 @@ public class InterviewServiceImpl implements InterviewService {
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
         SseWriter writer = new SseWriter(emitter, props.getStreamChunkChars(), props.getStreamChunkIntervalMs());
         try {
-            streamExecutor.execute(() -> runReport(id, writer));
+            streamExecutor.execute(() -> runReport(id, writer, force));
         } catch (RuntimeException e) {
             writer.complete();
             throw e;
@@ -664,8 +664,9 @@ public class InterviewServiceImpl implements InterviewService {
      *
      * @param interviewId 面试ID
      * @param writer      SSE 工具
+     * @param force       true 表示跳过幂等回放，强制重跑补评与聚合
      */
-    private void runReport(Long interviewId, SseWriter writer) {
+    private void runReport(Long interviewId, SseWriter writer, boolean force) {
         long start = System.currentTimeMillis();
         try {
             AiInterview interview = state.loadById(interviewId);
@@ -676,8 +677,11 @@ public class InterviewServiceImpl implements InterviewService {
             }
             Job job = jobMapper.selectById(interview.getJobId());
 
-            // 幂等：已完成直接回放，不调模型、不改分（A14）
-            if (Integer.valueOf(InterviewStateService.STATUS_FINISHED).equals(interview.getStatus())) {
+            // 幂等：已完成直接回放，不调模型、不改分（A14）。
+            // force=true 时跳过回放——用于「上次有轮次评估失败，想重评一次」：
+            // 下面的补评只挑 needsGrading 的轮次（grade_status 0 或 2），
+            // 所以已经评好的轮次不会被重打，也不会改分。
+            if (!force && Integer.valueOf(InterviewStateService.STATUS_FINISHED).equals(interview.getStatus())) {
                 boolean legacy = state.isLegacy(interview);
                 Map<String, Object> meta = new LinkedHashMap<>();
                 meta.put("total", 0);

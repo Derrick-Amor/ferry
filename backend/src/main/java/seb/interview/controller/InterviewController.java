@@ -108,16 +108,19 @@ public class InterviewController {
      * 生成报告（SSE，幂等）。
      *
      * @param id       面试ID
+     * @param force    true 表示跳过幂等回放，重新补评并生成（用于上次评估未完成的报告）
      * @param response 用于关闭 Nginx 缓冲
      * @return SSE 发射器
      */
     @PostMapping(value = "/{id}/report",
             produces = {MediaType.TEXT_EVENT_STREAM_VALUE, MediaType.APPLICATION_JSON_VALUE})
-    public SseEmitter report(@PathVariable Long id, HttpServletResponse response) {
+    public SseEmitter report(@PathVariable Long id,
+                             @RequestParam(defaultValue = "false") boolean force,
+                             HttpServletResponse response) {
         response.setHeader("X-Accel-Buffering", "no");
         response.setHeader("Cache-Control", "no-cache");
         try {
-            return interviewService.streamReport(UserContext.getUserId(), id);
+            return interviewService.streamReport(UserContext.getUserId(), id, force);
         } catch (BusinessException e) {
             pinJsonBeforeRethrow(response);
             throw e;

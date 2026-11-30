@@ -55,8 +55,11 @@ export function streamQuestion(id, { kind = 'auto', seq, signal, onEvent } = {})
  * @param {AbortSignal} [opts.signal]
  * @param {(event: string, data: any) => void} opts.onEvent
  */
-export function streamReport(id, { signal, onEvent } = {}) {
-  return postSse(`/api/interview/${id}/report`, {}, signal, onEvent)
+export function streamReport(id, { signal, onEvent, force = false } = {}) {
+  // force=true 跳过服务端的幂等回放，重新补评那些 grade_status=0/2 的轮次。
+  // 只有「上次有题没评上」时才有意义；首次生成不要带，否则每次进报告页都重算。
+  const query = force ? '?force=true' : ''
+  return postSse(`/api/interview/${id}/report${query}`, {}, signal, onEvent)
 }
 
 /**

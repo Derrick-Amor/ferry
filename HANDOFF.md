@@ -638,6 +638,18 @@ python test/s3/qa_retest.py     # 期望 PASS 23 / 23
   能跑的只有纯单测；`SmartEduBackendApplicationIT` 故意以 `IT` 结尾不被 surefire 收集。
 - 踩过的坑见 §五 第 22 条（`mvnw` 缺执行位，本地过、CI 红）。
 
+**已完成：报告重评（`grade_incomplete` 的「重新生成」）**
+
+原来点「重新生成」走的是幂等回放：`status=2` 直接返回缓存报告，失败的轮次永远不会再评。
+现在 `POST /api/interview/{id}/report?force=true` 会跳过回放，只挑 `needsGrading`
+（`grade_status` 为 0 或 2）的轮次补评，然后重新聚合落库。
+
+- 前端只有「重新生成报告」按钮带 `force`，首次进报告页不带——否则每次开页都重算
+- 已经评好的轮次不会被重打，分数不会因为点几次而漂移（这是刻意的边界）
+- 实测：把某轮的 `grade_status` 改成 2 后，不带 force 返回 `cached=true` 且该轮仍为 2；
+  带 force 时 `total=1`、8.4s 重评完成、该轮变 1、`counts.failed` 归零；
+  之后再不带 force 仍是 `cached=true`、0.03s
+
 **已完成：引用溯源截图**（`docs/images/assistant-citations.png`，README「两种问答范式」一节引用）
 
 怎么复现（下次 UI 改了要重截）：
@@ -785,7 +797,7 @@ Service 不再直接返回实体，统一返回 `seb.vo` 下的视图对象：
 | 会话只存在当前标签页（sessionStorage），关掉就没了 | 低 | 刻意如此：共享电脑上不该留下对话记录。要跨会话保存得改成服务端会话 |
 | `docs/` 里是旧项目名文档，未改写 | 低 | README 已说明来源 |
 | S3：`answer` 接口实测 4.95~7.81s，超过 PRD 原「P95 ≤6s」目标 | 低 | 为换取可靠性把评分超时放宽到 10s；同步评分含模型调用，慢是模型侧不是代码侧 |
-| S3：`grade_incomplete` 报告点「重新生成」会走 cached 幂等回放，不触发重评 | 低 | 要完整评估需重新练习一场；后续可加 `force=true` 让报告退回 status=1 重补评 |
+| 报告重评只覆盖「评分失败」的轮次，不会把已经评好的轮次重打一遍 | 低（刻意） | `POST /api/interview/{id}/report?force=true`；要整场重算只能重练，这是为了不让「重新生成」把分数改来改去 |
 | S3：`InterviewLockRegistry` 是单机内存锁 | 低 | 当前单 backend 实例成立；多副本部署要换分布式锁 |
 | S3：浏览器交互自动化未验（点按钮、断线恢复 UI、进度条） | 低 | 按第 17 条坑禁用 CDP；功能由接口层断言覆盖，UI 需人工过一遍 |
 | S3：评分与助教共用硅基流动免费额度，模型变慢时会有轮次延后 | 低 | 已有 `grade_incomplete` 兜底，不会白答一场；额度波动只影响完整性 |

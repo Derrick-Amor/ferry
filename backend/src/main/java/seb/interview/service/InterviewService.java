@@ -65,7 +65,7 @@ public interface InterviewService {
      * @param id     面试ID
      * @return SSE 发射器
      */
-    SseEmitter streamReport(Long userId, Long id);
+    SseEmitter streamReport(Long userId, Long id, boolean force);
 
     /**
      * 读取已完成的报告。

@@ -138,7 +138,13 @@ function fullAnswer(seq) {
  * 一律走 SSE：status=2 时后端返回 cached 的 meta + report + done，
  * legacy 记录返回 meta.legacy + legacy report，不需要前端分支预判。
  */
-async function generate() {
+/**
+ * 生成报告。
+ *
+ * @param {boolean} force 用户点「重新生成」时为 true：跳过服务端幂等回放，
+ *   让上次没评上的题再评一次。首次进入不要带，否则每次开报告页都会重算一遍。
+ */
+async function generate(force = false) {
   generating.value = true
   error.value = ''
   sseError.value = null
@@ -150,6 +156,7 @@ async function generate() {
   controller = new AbortController()
   try {
     await streamReport(id.value, {
+      force,
       signal: controller.signal,
       onEvent: (event, data) => {
         if (event === 'meta') {
@@ -303,7 +310,7 @@ onBeforeUnmount(() => controller?.abort())
           <p v-if="isInsufficient" class="warn">
             已答 {{ counts.topics ?? 0 }} 个主题位，满 3 个计分主题位才会计算总分。
           </p>
-          <button v-if="isPartial" class="btn btn-ghost btn-sm regen" :disabled="generating" @click="generate">
+          <button v-if="isPartial" class="btn btn-ghost btn-sm regen" :disabled="generating" @click="generate(true)">
             {{ generating ? '正在重新生成…' : '重新生成报告' }}
           </button>
         </section>
