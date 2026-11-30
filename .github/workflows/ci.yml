@@ -134,6 +134,11 @@ jobs:
             grep -aE "^(FAILED|ERROR)|passed|failed|error" /tmp/pytest.log | tail -40 || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          # 再把失败行打成注解：注解能在 Actions 页面上按文件/行定位，
+          # 也能通过 check-runs API 读到，省得为了看一眼失败原因去翻整份日志。
+          grep -a "^FAILED" /tmp/pytest.log | head -10 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
 
       # 失败时把后端日志打出来：只看 pytest 的 401/500 没法定位，
       # 真正的堆栈在后端日志里。
