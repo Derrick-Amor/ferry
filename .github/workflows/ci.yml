@@ -144,6 +144,12 @@ jobs:
           grep -a "^FAILED" /tmp/pytest.log | head -10 | while IFS= read -r line; do
             echo "::error::$line"
           done
+          # 成功时也留一条：把「196 passed in Xs」这类汇总打成 notice，
+          # 任何人都能从注解里确认这次到底跑了多少条，而不是只看一个绿勾。
+          SUMMARY_LINE=$(grep -aE "^[0-9]+ (passed|failed)" /tmp/pytest.log | tail -1)
+          if [ -n "$SUMMARY_LINE" ]; then
+            echo "::notice title=pytest::$SUMMARY_LINE"
+          fi
 
       # 失败时把后端日志打出来：只看 pytest 的 401/500 没法定位，
       # 真正的堆栈在后端日志里。
