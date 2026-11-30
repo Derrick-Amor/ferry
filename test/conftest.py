@@ -12,7 +12,20 @@ def _login(base_url, username, password):
 
 # 注册
 def _register(base_url, acc):
-    requests.post(f"{base_url}/api/user/register",json={"username": acc["username"], "password": acc["password"],"phone": acc["phone"], "email": acc["email"], "role": acc["role"]},timeout=15)
+    """注册测试账号，并把后端响应返回给调用方。
+
+    原来这里把响应直接丢掉：注册失败（比如手机号已被种子数据占用）时
+    token 会是 None，后面几十条用例一起 401，看起来像「接口全坏了」，
+    真正的原因（一句 400 的 message）反而看不到。
+    """
+    r = requests.post(f"{base_url}/api/user/register",
+                      json={"username": acc["username"], "password": acc["password"],
+                            "phone": acc["phone"], "email": acc["email"], "role": acc["role"]},
+                      timeout=15)
+    try:
+        return r.json()
+    except ValueError:
+        return {"code": r.status_code, "message": r.text[:200]}
 
 # 带token的请求
 # 由于存在权限认证 不同用户与普通游客权限有区别 因此需要保存登录的状态
@@ -38,8 +51,12 @@ def tokens(base_url):
     for role, acc in ACCOUNTS.items():
         token = _login(base_url, acc["username"], acc["password"])
         if token is None and role != "admin":
-            _register(base_url, acc)
+            reg = _register(base_url, acc)
             token = _login(base_url, acc["username"], acc["password"])
+            if token is None:
+                # 直接失败并说清原因，而不是留个 None 让后面几十条用例报 401
+                pytest.fail("测试账号 %s 不可用：登录失败，注册也被拒 -> %s"
+                            % (acc["username"], reg), pytrace=False)
         result[role] = token
     return result
 
