@@ -36,9 +36,16 @@ application-prod.properties
 # ===== 运行时数据 =====
 **/uploads/*
 !**/uploads/.gitkeep
-# 章节示例视频要随仓库走，否则新环境拉下来学习页全是坏链接
+# 演示资源要随仓库走，否则新环境拉下来满屏坏图 / 学习页坏链接。
+# 只放行这四个目录，用户真实上传的文件仍然被忽略。
 !**/uploads/video/
 !**/uploads/video/*.mp4
+!**/uploads/cover/
+!**/uploads/cover/*.png
+!**/uploads/logo/
+!**/uploads/logo/*.png
+!**/uploads/demo/
+!**/uploads/demo/*.pdf
 logs/
 *.log
 

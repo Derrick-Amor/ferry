@@ -20,11 +20,18 @@ export const useAuthStore = defineStore('auth', () => {
   async function fetchInfo() {
     if (token.value) userInfo.value = await userApi.getInfo()
   }
+  /** 只清本地登录态，不调退出接口——用于 token 已失效、接口必然失败的情况 */
+  function resetLocal() {
+    clearAuth()
+    token.value = ''
+    userInfo.value = null
+  }
+
   async function logout() {
     try { await userApi.logout() } catch (e) { /* 忽略 */ }
     clearAuth()
     token.value = ''
     userInfo.value = null
   }
-  return { token, userInfo, role, isLogin, isAdmin, login, fetchInfo, logout }
+  return { token, userInfo, role, isLogin, isAdmin, login, fetchInfo, logout, resetLocal }
 })

@@ -145,11 +145,10 @@ services:
       FERRY_VIRTUAL_THREADS: ${FERRY_VIRTUAL_THREADS:-false}
       TZ: Asia/Shanghai
     volumes:
-      # 用户上传的简历落在卷里，容器重建不丢
-      - uploads-data:/app/uploads
-      # 章节示例视频随仓库走、只读挂载：命名卷在 down -v 后会清空，
-      # 但学习页的章节地址是种子数据里写死的，视频必须一直在
-      - ./backend/uploads/video:/app/uploads/video:ro
+      # 上传目录直接绑宿主机：演示资源（章节视频 / 封面 / 公司 logo / 示例简历）
+      # 跟着仓库走，用户上传的简历也留在宿主机、容器重建不丢。
+      # 早先用命名卷，down -v 会把示例视频一起清掉，学习页当场变坏链接。
+      - ./backend/uploads:/app/uploads
       # 岗位关键词表（只读挂载）：把「调词」从「改代码重新构建」降级成「改文件重启」
       - ./config:/app/config:ro
     healthcheck:

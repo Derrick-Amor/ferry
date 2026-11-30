@@ -49,8 +49,33 @@ const router = createRouter({ history: createWebHistory(), routes })
 
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
-  if (auth.isLogin && !auth.userInfo) await auth.fetchInfo().catch(() => {})
-  if (to.meta.requiresAuth && !auth.isLogin) return '/login'
+
+  // 有 token 但没有用户信息（刚刷新、或换标签页打开）：补拉一次。
+  // 拉失败要区分处理——早先这里 catch 掉什么都不做，结果是：
+  // 角色未知 → 带 roles 的页面（购物车、我的订单…）被静默重定向到首页，
+  // 用户看到的就是「点了没反应、也说不清哪里错了」。
+  let infoFailed = false
+  if (auth.isLogin && !auth.userInfo) {
+    try {
+      await auth.fetchInfo()
+    } catch (e) {
+      infoFailed = true
+    }
+  }
+
+  if (to.meta.requiresAuth && !auth.isLogin) {
+    return { path: '/login', query: { redirect: to.fullPath } }
+  }
+
+  // 角色拿不到：多半是 token 失效或后端短暂不可用。这时去登录页并说明原因，
+  // 比默默跳首页有用——用户至少知道该重新登录。
+  if (to.meta.roles && auth.role === null && infoFailed) {
+    // 必须先清掉失效的 token：否则跳 /login 后，登录页的「已登录就回首页」
+    // 规则会立刻把人弹回 /，用户看到的还是「点了没反应」。
+    auth.resetLocal()
+    return { path: '/login', query: { redirect: to.fullPath, expired: '1' } }
+  }
+
   if (to.meta.roles && !to.meta.roles.includes(auth.role)) return '/'
   if ((to.path === '/login' || to.path === '/register' || to.path === '/forgot') && auth.isLogin) return '/'
 })

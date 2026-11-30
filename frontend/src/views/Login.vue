@@ -1,16 +1,25 @@
 <script setup>
-import { reactive } from 'vue'
-import { useRouter } from 'vue-router'
+import { reactive, onMounted } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/store/auth'
 import { toast } from '@/utils/toast'
 const auth = useAuthStore()
 const router = useRouter()
+const route = useRoute()
 const form = reactive({ username: '', password: '' })
+
+onMounted(() => {
+  // 守卫把用户送到这里时会带 expired=1：说明不是他主动退出，而是登录态失效了
+  if (route.query.expired) toast('登录状态已失效，请重新登录', 'error')
+})
+
 async function submit() {
   if (!form.username || !form.password) return toast('请输入用户名和密码', 'error')
   await auth.login(form)
   toast('登录成功', 'success')
-  router.push('/')
+  // 登录后回到被拦下的那个页面，而不是一律回首页
+  const back = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
+  router.push(back.startsWith('/') ? back : '/')
 }
 </script>
 <template>
