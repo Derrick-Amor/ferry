@@ -838,30 +838,40 @@ Service 不再直接返回实体，统一返回 `seb.vo` 下的视图对象：
 「未设置昵称」，后端不再返回该字段。实测响应只少了 `username` 一个键，
 其余字段值完全一致。
 
-### 7.8 接口用例（pytest）的真实状态
+### 7.8 接口用例（pytest）：196 条已全绿（2026-11-30）
 
-`test/` 下有 188 条接口用例（8 个模块 + 流程用例），一直没跑通，今天查清了原因，
-**不是端口，是账号**：
+`test/` 下的 196 条接口用例长期跑不起来，卡在三个叠在一起的原因上：
 
-1. 表层的坑：`test/config.py` 指向 `localhost:8080`，而主 compose 刻意不暴露 8080。
-   已加 `docker-compose.dev.yml`（只绑 `127.0.0.1:8080`），叠加启动即可解决。
-2. 真正的坑：套件用 `student01` / `teacher01` 登录，但**口令与种子数据里的不一致**。
-   登录失败后 fixture 会尝试注册，注册又被「用户名已存在」挡回，`token` 变成 None，
-   于是后续 86 失败 + 37 错误**全是 401**——看起来像「接口全坏了」，实际一个都没坏。
+| 现象 | 真因 | 处理 |
+|---|---|---|
+| 全部 401 | `test/config.py` 指向 `localhost:8080`，而主 compose 不暴露 8080 | 新增 `docker-compose.dev.yml`，只绑 `127.0.0.1:8080`，跑测试时叠加 |
+| 仍然 401 | 套件账号口令与种子数据对不上；登录失败后 fixture 去注册，被「用户名已存在」挡回，`token=None` | V5 迁移把 8 个种子账号的口令**固定**成 123456 的哈希，新库状态确定 |
+| 4 条稳挂 | 用例指向 S3 已删除的旧接口（`/api/job/ai-interview/*`、`/api/job/interview/*`） | 用例改为期望 404，名字加「（已下线）」 |
 
-原来的 `_register` 把响应丢掉，所以这个原因藏在最里面。已改成把后端响应回传，
-账号不可用时直接 `pytest.fail` 并带上 `{'code':400,'message':'用户名已存在'}`，
-一眼就能看到。
+跑法：
 
-**要跑通还需要一步决策**（需要作者拍板，因为 `test/config.py` 里有口令、我不读它）：
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+python -m pytest test/ -q            # 196 passed
+docker compose -f docker-compose.yml -f docker-compose.dev.yml down
+docker compose up -d                 # 回到只暴露 8088 的常态
+```
 
-- 方案 A：把 `config.py` 里各账号口令改成与种子一致（123456）
-- 方案 B：让 fixture 在「用户名已存在但登录失败」时提示去重置口令，而不是自动注册
+注意：用例会创建 `newuser001` / `newteacher001` 并留下订单等数据，跑完要么清理、
+要么 `down -v` 重建。它不幂等——同一份库跑第二次，「注册成功」那几条会因为
+用户名已存在而失败。
 
-无论选哪个，跑之前都建议先 `down -v` 拿干净库，跑完再重建索引（见 §7.6 末段）。
-实测 73 条与账号无关的用例本来就是通过的。
+**跑通顺带抓到两个真 bug：**
 
----
+1. **免费/付费判定反了**。DDL 注释写「0免费 1付费」，但代码与前端一直是「1免费 0付费」
+   （`canStudy` 判 1 放行、`CourseCard.vue` 判 1 显示「免费」）。V2 的种子数据按注释填，
+   于是「免费课标价 199」「付费课标价 0」同时存在——表现是**付费课人人可学、免费课要先买**。
+   V4 按「价格为 0 就是免费」摆正数据，并把列注释改成与代码一致。
+2. **未映射路径与缺参数返回 500**。访问不存在的路径会落到兜底的 `Exception` 分支，
+   回「系统异常」；缺 `status` 这类必填参数同理。已在 `GlobalExceptionHandler` 补上
+   `NoResourceFoundException`（404）、`MissingServletRequestParameterException`（400）、
+   `MethodArgumentTypeMismatchException`（400）、`HttpRequestMethodNotSupportedException`（405）。
+   对应的 4 条用例期望也随之从 500 改成 400——**旧期望记录的是 bug 行为，不该被当成契约**。
 
 ## 八、已知问题（未修，别以为不存在）
 
@@ -882,7 +892,6 @@ Service 不再直接返回实体，统一返回 `seb.vo` 下的视图对象：
 | 报告重评只覆盖「评分失败」的轮次，不会把已经评好的轮次重打一遍 | 低（刻意） | `POST /api/interview/{id}/report?force=true`；要整场重算只能重练，这是为了不让「重新生成」把分数改来改去 |
 | S3：浏览器交互自动化未验（点按钮、断线恢复 UI、进度条） | 低 | 按第 17 条坑禁用 CDP；功能由接口层断言覆盖，UI 需人工过一遍 |
 | S3：评分与助教共用硅基流动免费额度，模型变慢时会有轮次延后 | 低 | 已有 `grade_incomplete` 兜底，不会白答一场；额度波动只影响完整性 |
-| 196 条 pytest 用例写死 `http://localhost:8080`，而 compose 只对外发布 8088（8080 仅在容器网络内） | 低 | `test/config.py`；跑全套前要么临时暴露 8080，要么把它改成读 `FERRY_BASE_URL` 环境变量。S4 验证缓存时因此改为「响应逐字节比对」，未跑全套 |
 | 列表缓存的计数类字段（报名数/收藏数）最多陈旧一个 TTL（60s） | 低（刻意） | `ListCache`；收藏/报名是高频写，逐次失效等于缓存没有意义。要更快可见就把 TTL 调短 |
 
 **关于 admin 登不上（已解决）**：早期发现库里的 admin 哈希与 `data.sql` 那份不一致，
