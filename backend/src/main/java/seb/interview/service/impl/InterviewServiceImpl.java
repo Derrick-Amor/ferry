@@ -255,7 +255,9 @@ public class InterviewServiceImpl implements InterviewService {
             }
         }
 
-        if (!locks.tryLock(id)) {
+        // 锁带持有者标识：释放时要比对，避免 TTL 过期后误删别人的锁
+        String lockToken = locks.tryLock(id);
+        if (lockToken == null) {
             throw new BusinessException("有一道题尚未作答，请先回答");
         }
         PreparedQuestion prepared;
@@ -263,7 +265,7 @@ public class InterviewServiceImpl implements InterviewService {
             prepared = prepareQuestion(interview, req);
         } finally {
             // 落库已完成（或已失败）：推流不需要锁，用户关页面也不会把锁留在库里
-            locks.unlock(id);
+            locks.unlock(id, lockToken);
         }
 
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
