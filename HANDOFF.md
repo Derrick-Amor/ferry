@@ -743,8 +743,27 @@ Service 不再直接返回实体，统一返回 `seb.vo` 下的视图对象：
 然后逐字节比对改造前后的响应——7 个接口全部一致（岗位列表 2938B、课程列表 2825B、
 管理端岗位 5937B…），列表缓存命中路径也单独比了一遍。
 
-**遗留**：还有一批接口返回 `Map<String, Object>`（见 §八），那是弱类型问题，
-不是实体直出，需要按接口逐个定 schema，没在这次一起做。
+**第二批（同一天）：把 `Map<String, Object>` 也定成 schema**。Service 接口里已经
+一个弱类型返回都不剩：
+
+| 视图 | 覆盖的接口 |
+|---|---|
+| `CartItemVO` / `JobApplicationVO` / `JobApplicantVO` / `ResumeUploadVO` | 购物车、我的投递、候选人、简历上传 |
+| `CourseDetailVO` + `ChapterVO` / `CourseStudyVO` | 课程详情、学习页 |
+| `OrderDetailVO` + `OrderItemVO` | 订单详情（用户端与管理员端共用） |
+| `LoginVO` | 登录（token + UserVO） |
+
+这一批有两个坑：
+
+1. **键的「存在性」会变**。原来用 HashMap 拼装，课程被删时<b>根本不放</b>
+   courseName 这几个键；VO 默认会把 null 也输出，键就从「没有」变成「有且为 null」。
+   前端判断方式不同（`'courseName' in item` vs `=== null`），所以在
+   `CartItemVO` / `JobApplicationVO` / `JobApplicantVO` 上加了 `@JsonInclude(NON_NULL)`。
+2. **不能逐字节比对**。HashMap 的序列化顺序按哈希桶走，本来就没有语义；
+   VO 是声明顺序。所以这一批改用「排序键后比较 JSON」证明语义一致，
+   键集合、值、类型全同即通过。上传接口的 url 含随机 UUID，额外放宽为只比键与类型。
+
+`login` 的响应比较要排除 `token` 与 `lastLoginTime`——后者每次登录都会更新。
 
 ---
 
@@ -758,7 +777,7 @@ Service 不再直接返回实体，统一返回 `seb.vo` 下的视图对象：
 | 语料覆盖不全：37 章正文里没有「重载 / 多态」等基础概念 | 低 | LLM 生成时漏掉的；学习答疑已不依赖它，影响主要在课程原文检索 |
 | SSE 客户端中途断开会在容器层打 ERROR（`Broken pipe`） | 低（仅日志噪声） | Tomcat 在客户端断开后写响应失败；功能无影响，压测式快速关页面时会被放大 |
 | 全量重建会删旧分块重插，`knowledge_chunk.id` 整体换新 | 低 | 外部若缓存过 chunkId 会失效；引用只在单次回答内有效 |
-| 部分接口仍返回 `Map<String, Object>`（课程详情、订单详情、我的投递/候选人、购物车） | 中 | 弱类型，字段名改了编译器不会报错。VO 改造只覆盖了「返回实体」的那批；这批要按接口逐个定 schema，工作量大且会动响应结构，留作后续 |
+| 候选人视图里带着 `username`（登录名） | 低 | `JobApplicantVO`；企业要联系候选人，phone/email 是有意给的，但登录名没必要。等确认前端没依赖后删掉 |
 | `@Resource` 按类型回退注入（字段名 `userService` vs bean `userServiceImpl`） | 低 | 若将来一个接口多实现会歧义 |
 | 演示口令 `123456` 与本机 MySQL root 口令相同 | 中 | 用户已决定暂不处理；容器内 3306 不对外，风险可控 |
 | 后端零单元测试 | 中 | S4 补 |

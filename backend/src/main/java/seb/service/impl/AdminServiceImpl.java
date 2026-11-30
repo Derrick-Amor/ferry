@@ -8,6 +8,8 @@ import seb.common.BusinessException;
 import seb.common.PageResult;
 import seb.vo.CourseVO;
 import seb.vo.JobVO;
+import seb.vo.OrderDetailVO;
+import seb.vo.OrderItemVO;
 import seb.vo.OrderVO;
 import seb.entity.Course;
 import seb.entity.Job;
@@ -79,15 +81,15 @@ public class AdminServiceImpl implements AdminService {
     }
 
     @Override
-    public Map<String, Object> orderDetail(Long id) {
+    public OrderDetailVO orderDetail(Long id) {
         Orders order = ordersMapper.selectById(id);
         if (order == null) throw new BusinessException("订单不存在");
         List<OrderItem> items = orderItemMapper.selectList(
                 new LambdaQueryWrapper<OrderItem>().eq(OrderItem::getOrderId, id));
-        Map<String, Object> map = new HashMap<>();
-        map.put("order", order);
-        map.put("items", items);
-        return map;
+        OrderDetailVO vo = new OrderDetailVO();
+        vo.setOrder(OrderVO.of(order));
+        vo.setItems(items.stream().map(OrderItemVO::of).toList());
+        return vo;
     }
 
     @Override

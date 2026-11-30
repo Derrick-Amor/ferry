@@ -10,6 +10,7 @@ import seb.entity.Course;
 import seb.mapper.CartMapper;
 import seb.mapper.CourseMapper;
 import seb.service.CartService;
+import seb.vo.CartItemVO;
 
 import jakarta.annotation.Resource;
 
@@ -27,24 +28,26 @@ public class CartServiceImpl extends ServiceImpl<CartMapper, Cart> implements Ca
     @Resource private CourseMapper courseMapper;
 
     @Override
-    public List<Map<String, Object>> list(Long userId) {
+    public List<CartItemVO> list(Long userId) {
         List<Cart> carts = this.list(new LambdaQueryWrapper<Cart>()
                 .eq(Cart::getUserId, userId)
                 .orderByDesc(Cart::getCreateTime));
-        List<Map<String, Object>> result = new ArrayList<>();
+        List<CartItemVO> result = new ArrayList<>();
         for (Cart c : carts) {
             Course course = courseMapper.selectById(c.getCourseId());
-            Map<String, Object> m = new HashMap<>();
-            m.put("cartId", c.getId());
-            m.put("courseId", c.getCourseId());
-            m.put("quantity", c.getQuantity());
-            m.put("checked", c.getChecked());
+            CartItemVO vo = new CartItemVO();
+            vo.setCartId(c.getId());
+            vo.setCourseId(c.getCourseId());
+            vo.setQuantity(c.getQuantity());
+            vo.setChecked(c.getChecked());
+            // 课程被删时保持 null，由 CartItemVO 上的 NON_NULL 负责「不输出这个键」，
+            // 与原 HashMap 版本的行为一致
             if (course != null) {
-                m.put("courseName", course.getCourseName());
-                m.put("price", course.getPrice());
-                m.put("coverImage", course.getCoverImage());
+                vo.setCourseName(course.getCourseName());
+                vo.setPrice(course.getPrice());
+                vo.setCoverImage(course.getCoverImage());
             }
-            result.add(m);
+            result.add(vo);
         }
         return result;
     }

@@ -15,6 +15,7 @@ import seb.entity.User;
 import seb.mapper.UserMapper;
 import seb.service.UserService;
 import seb.service.VerificationCodeService;
+import seb.vo.LoginVO;
 import seb.vo.UserVO;
 
 import jakarta.annotation.Resource;
@@ -70,7 +71,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     }
 
     @Override
-    public Map<String, Object> login(LoginDTO dto) {
+    public LoginVO login(LoginDTO dto) {
         User user = this.getOne(new QueryWrapper<User>().eq("username", dto.getUsername()));
         if (user == null || !BCrypt.checkpw(dto.getPassword(), user.getPassword())) {
             throw new BusinessException("用户名或密码错误");
@@ -80,11 +81,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         this.updateById(user);
 
         String token = jwtUtil.createToken(user.getId(), user.getRole());
-        Map<String, Object> map = new HashMap<>();
-        map.put("token", token);
         // 不能直接放 User 实体：会把 password 的 BCrypt 密文原样吐给前端
-        map.put("user", UserVO.from(user));
-        return map;
+        return new LoginVO(token, UserVO.from(user));
     }
 
     @Override

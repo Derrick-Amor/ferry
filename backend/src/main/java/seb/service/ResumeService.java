@@ -1,5 +1,6 @@
 package seb.service;
 
+import seb.vo.ResumeUploadVO;
 import org.springframework.web.multipart.MultipartFile;
 import seb.entity.Resume;
 import seb.vo.ResumeVO;
@@ -19,7 +20,7 @@ public interface ResumeService {
      * @param file   上传的 PDF 文件
      * @return 含 {@code resumeId} / {@code fileName} / {@code url} 的 Map
      */
-    Map<String, Object> upload(Long userId, MultipartFile file);
+    ResumeUploadVO upload(Long userId, MultipartFile file);
 
     /**
      * 查询指定用户的简历列表，按上传时间倒序。

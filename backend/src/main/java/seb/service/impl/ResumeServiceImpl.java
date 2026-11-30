@@ -10,6 +10,7 @@ import seb.entity.Resume;
 import seb.vo.ResumeVO;
 import seb.mapper.ResumeMapper;
 import seb.service.ResumeService;
+import seb.vo.ResumeUploadVO;
 
 import java.io.File;
 import java.io.IOException;
@@ -26,7 +27,7 @@ public class ResumeServiceImpl extends ServiceImpl<ResumeMapper, Resume> impleme
     private static final String UPLOAD_DIR = "uploads";
 
     @Override
-    public Map<String, Object> upload(Long userId, MultipartFile file) {
+    public ResumeUploadVO upload(Long userId, MultipartFile file) {
         if (file == null || file.isEmpty()) throw new BusinessException("请选择要上传的简历文件");
         String original = file.getOriginalFilename();
         if (original == null || !original.toLowerCase().endsWith(".pdf")) {
@@ -58,11 +59,7 @@ public class ResumeServiceImpl extends ServiceImpl<ResumeMapper, Resume> impleme
         resume.setFileUrl(url);
         this.save(resume);
 
-        Map<String, Object> map = new HashMap<>();
-        map.put("resumeId", resume.getId());
-        map.put("fileName", original);
-        map.put("url", url);
-        return map;
+        return new ResumeUploadVO(resume.getId(), original, url);
     }
 
     @Override

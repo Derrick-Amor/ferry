@@ -4,6 +4,7 @@ import seb.auth.UserContext;
 import seb.common.Result;
 
 import seb.service.UserService;
+import seb.vo.LoginVO;
 import seb.vo.UserVO;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -27,7 +28,7 @@ public class UserController {
     }
 
     @PostMapping("/login")
-    public Result<Map<String, Object>> login(@Validated @RequestBody LoginDTO dto) {
+    public Result<LoginVO> login(@Validated @RequestBody LoginDTO dto) {
         return Result.ok(userService.login(dto));
     }
 

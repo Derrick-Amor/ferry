@@ -17,6 +17,8 @@ import seb.mapper.CourseMapper;
 import seb.mapper.OrderItemMapper;
 import seb.mapper.OrdersMapper;
 import seb.service.OrderService;
+import seb.vo.OrderDetailVO;
+import seb.vo.OrderItemVO;
 import seb.vo.OrderVO;
 
 import jakarta.annotation.Resource;
@@ -88,15 +90,15 @@ public class OrderServiceImpl extends ServiceImpl<OrdersMapper, Orders> implemen
     }
 
     @Override
-    public Map<String, Object> detail(Long userId, Long id) {
+    public OrderDetailVO detail(Long userId, Long id) {
         Orders order = this.getById(id);
         if (order == null || !order.getUserId().equals(userId)) throw new BusinessException("订单不存在");
         List<OrderItem> items = orderItemMapper.selectList(
                 new LambdaQueryWrapper<OrderItem>().eq(OrderItem::getOrderId, id));
-        Map<String, Object> map = new HashMap<>();
-        map.put("order", order);
-        map.put("items", items);
-        return map;
+        OrderDetailVO vo = new OrderDetailVO();
+        vo.setOrder(OrderVO.of(order));
+        vo.setItems(items.stream().map(OrderItemVO::of).toList());
+        return vo;
     }
 
     /**

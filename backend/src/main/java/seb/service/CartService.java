@@ -1,5 +1,6 @@
 package seb.service;
 
+import seb.vo.CartItemVO;
 import seb.dto.CartUpdateDTO;
 
 import java.util.List;
@@ -16,7 +17,7 @@ public interface CartService {
      * @param userId 用户ID
      * @return 购物车行列表，每行为 Map 形式的展示数据
      */
-    List<Map<String, Object>> list(Long userId);
+    List<CartItemVO> list(Long userId);
 
     /**
      * 加入购物车；已存在则数量 +1。

@@ -1,5 +1,6 @@
 package seb.service;
 
+import seb.vo.OrderDetailVO;
 import seb.common.PageResult;
 import seb.vo.OrderVO;
 import seb.entity.Orders;
@@ -39,7 +40,7 @@ public interface OrderService {
      * @param id     订单ID
      * @return 含 {@code order} / {@code items} 的 Map
      */
-    Map<String, Object> detail(Long userId, Long id);
+    OrderDetailVO detail(Long userId, Long id);
 
     /**
      * 支付订单，并累加课程报名人数。

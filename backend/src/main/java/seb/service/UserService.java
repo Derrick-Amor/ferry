@@ -5,6 +5,7 @@ import seb.dto.LoginDTO;
 import seb.dto.RegisterDTO;
 import seb.dto.ResetPasswordDTO;
 import seb.dto.UpdateUserInfoDTO;
+import seb.vo.LoginVO;
 import seb.vo.UserVO;
 
 import java.util.Map;
@@ -30,7 +31,7 @@ public interface UserService {
      * @param dto 登录参数
      * @return 包含 {@code token} 与 {@code user} 两个键的 Map
      */
-    Map<String, Object> login(LoginDTO dto);
+    LoginVO login(LoginDTO dto);
 
     /**
      * 查询指定用户的对外信息（不含密码）。

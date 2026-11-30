@@ -23,6 +23,8 @@ import seb.mapper.JobMapper;
 import seb.mapper.ResumeMapper;
 import seb.mapper.UserMapper;
 import seb.service.JobService;
+import seb.vo.JobApplicantVO;
+import seb.vo.JobApplicationVO;
 import seb.vo.JobVO;
 
 import jakarta.annotation.Resource;
@@ -173,7 +175,7 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
     }
 
     @Override
-    public List<Map<String, Object>> myApplicants(Long userId, Long jobId) {
+    public List<JobApplicantVO> myApplicants(Long userId, Long jobId) {
         Long cnt = applyMapper.selectCount(
                 new LambdaQueryWrapper<Apply>()
                         .eq(Apply::getApplyType, 2)
@@ -185,51 +187,53 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
                 new LambdaQueryWrapper<JobApply>()
                         .eq(JobApply::getJobId, jobId)
                         .orderByDesc(JobApply::getApplyTime));
-        List<Map<String, Object>> result = new ArrayList<>();
+        List<JobApplicantVO> result = new ArrayList<>();
         for (JobApply ja : applies) {
-            Map<String, Object> m = new HashMap<>();
-            m.put("applyId", ja.getId());
-            m.put("userId", ja.getUserId());
+            JobApplicantVO vo = new JobApplicantVO();
+            vo.setApplyId(ja.getId());
+            vo.setUserId(ja.getUserId());
             User u = userMapper.selectById(ja.getUserId());
-            m.put("nickname", u != null ? u.getNickname() : null);
-            m.put("username", u != null ? u.getUsername() : null);
-            m.put("phone", u != null ? u.getPhone() : null);
-            m.put("email", u != null ? u.getEmail() : null);
-            m.put("applyStatus", ja.getStatus());
-            m.put("applyTime", ja.getApplyTime());
+            vo.setNickname(u != null ? u.getNickname() : null);
+            vo.setUsername(u != null ? u.getUsername() : null);
+            vo.setPhone(u != null ? u.getPhone() : null);
+            vo.setEmail(u != null ? u.getEmail() : null);
+            vo.setApplyStatus(ja.getStatus());
+            vo.setApplyTime(ja.getApplyTime());
             if (ja.getResumeId() != null) {
                 Resume r = resumeMapper.selectById(ja.getResumeId());
-                m.put("resumeFileName", r != null ? r.getFileName() : null);
-                m.put("resumeFileUrl", r != null ? r.getFileUrl() : null);
+                // 只写非空值：VO 上这两个字段是 NON_NULL，null 就不会输出键
+                vo.setResumeFileName(r != null ? r.getFileName() : null);
+                vo.setResumeFileUrl(r != null ? r.getFileUrl() : null);
             }
-            result.add(m);
+            result.add(vo);
         }
         return result;
     }
 
     @Override
-    public List<Map<String, Object>> myApplications(Long userId) {
+    public List<JobApplicationVO> myApplications(Long userId) {
         List<JobApply> applies = jobApplyMapper.selectList(
                 new LambdaQueryWrapper<JobApply>()
                         .eq(JobApply::getUserId, userId)
                         .orderByDesc(JobApply::getApplyTime));
-        List<Map<String, Object>> result = new ArrayList<>();
+        List<JobApplicationVO> result = new ArrayList<>();
         for (JobApply ja : applies) {
             Job job = this.getById(ja.getJobId());
-            Map<String, Object> m = new HashMap<>();
-            m.put("applyId", ja.getId());
-            m.put("applyStatus", ja.getStatus());
-            m.put("applyTime", ja.getApplyTime());
+            JobApplicationVO vo = new JobApplicationVO();
+            vo.setApplyId(ja.getId());
+            vo.setApplyStatus(ja.getStatus());
+            vo.setApplyTime(ja.getApplyTime());
+            // 岗位已下架/删除时保持 null，由 VO 的 NON_NULL 让这些键不出现
             if (job != null) {
-                m.put("jobId", job.getId());
-                m.put("jobName", job.getJobName());
-                m.put("companyName", job.getCompanyName());
-                m.put("jobCategory", job.getJobCategory());
-                m.put("salaryMin", job.getSalaryMin());
-                m.put("salaryMax", job.getSalaryMax());
-                m.put("city", job.getCity());
+                vo.setJobId(job.getId());
+                vo.setJobName(job.getJobName());
+                vo.setCompanyName(job.getCompanyName());
+                vo.setJobCategory(job.getJobCategory());
+                vo.setSalaryMin(job.getSalaryMin());
+                vo.setSalaryMax(job.getSalaryMax());
+                vo.setCity(job.getCity());
             }
-            result.add(m);
+            result.add(vo);
         }
         return result;
     }

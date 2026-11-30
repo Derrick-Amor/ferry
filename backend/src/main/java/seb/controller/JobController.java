@@ -6,6 +6,8 @@ import seb.common.Result;
 import seb.dto.JobApplyDTO;
 import seb.dto.JobQuery;
 import seb.vo.JobVO;
+import seb.vo.JobApplicantVO;
+import seb.vo.JobApplicationVO;
 import seb.service.JobService;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -50,12 +52,12 @@ public class JobController {
     }
 
     @GetMapping("/my/applicants/{jobId}")
-    public Result<List<Map<String, Object>>> myApplicants(@PathVariable Long jobId) {
+    public Result<List<JobApplicantVO>> myApplicants(@PathVariable Long jobId) {
         return Result.ok(jobService.myApplicants(UserContext.getUserId(), jobId));
     }
 
     @GetMapping("/my/applications")
-    public Result<List<Map<String, Object>>> myApplications() {
+    public Result<List<JobApplicationVO>> myApplications() {
         return Result.ok(jobService.myApplications(UserContext.getUserId()));
     }
 

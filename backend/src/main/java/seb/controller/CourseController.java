@@ -7,6 +7,8 @@ import seb.dto.CourseApplyDTO;
 import seb.dto.CourseQuery;
 import seb.dto.StudyProgressDTO;
 import seb.entity.Course;
+import seb.vo.CourseDetailVO;
+import seb.vo.CourseStudyVO;
 import seb.vo.CourseVO;
 import seb.service.CourseService;
 import org.springframework.validation.annotation.Validated;
@@ -30,7 +32,7 @@ public class CourseController {
     }
 
     @GetMapping("/{id}")
-    public Result<Map<String, Object>> detail(@PathVariable Long id) {
+    public Result<CourseDetailVO> detail(@PathVariable Long id) {
         return Result.ok(courseService.detail(id));
     }
 
@@ -41,7 +43,7 @@ public class CourseController {
     }
 
     @GetMapping("/study/{id}")
-    public Result<Map<String, Object>> study(@PathVariable Long id) {
+    public Result<CourseStudyVO> study(@PathVariable Long id) {
         return Result.ok(courseService.study(UserContext.getUserId(), id));
     }
 

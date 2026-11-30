@@ -3,6 +3,7 @@ package seb.controller;
 import seb.auth.UserContext;
 import seb.common.Result;
 import seb.vo.ResumeVO;
+import seb.vo.ResumeUploadVO;
 import seb.service.ResumeService;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -20,7 +21,7 @@ public class ResumeController {
     private ResumeService resumeService;
 
     @PostMapping("/upload")
-    public Result<Map<String, Object>> upload(@RequestParam("file") MultipartFile file) {
+    public Result<ResumeUploadVO> upload(@RequestParam("file") MultipartFile file) {
         return Result.ok(resumeService.upload(UserContext.getUserId(), file));
     }
 

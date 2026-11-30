@@ -1,5 +1,6 @@
 package seb.service;
 
+import seb.vo.OrderDetailVO;
 import seb.common.PageResult;
 import seb.vo.CourseVO;
 import seb.vo.JobVO;
@@ -53,7 +54,7 @@ public interface AdminService {
      * @param id 订单ID
      * @return 含 {@code order} / {@code items} 的 Map
      */
-    Map<String, Object> orderDetail(Long id);
+    OrderDetailVO orderDetail(Long id);
 
     /**
      * 直接变更课程上下架状态（绕过审核流程）。

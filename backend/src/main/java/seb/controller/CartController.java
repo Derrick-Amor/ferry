@@ -4,6 +4,7 @@ import seb.auth.UserContext;
 import seb.common.Result;
 import seb.dto.CartAddDTO;
 import seb.dto.CartUpdateDTO;
+import seb.vo.CartItemVO;
 import seb.service.CartService;
 import org.springframework.web.bind.annotation.*;
 
@@ -20,7 +21,7 @@ public class CartController {
     private CartService cartService;
 
     @GetMapping("/list")
-    public Result<List<Map<String, Object>>> list() {
+    public Result<List<CartItemVO>> list() {
         return Result.ok(cartService.list(UserContext.getUserId()));
     }
 

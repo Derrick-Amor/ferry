@@ -1,5 +1,7 @@
 package seb.service;
 
+import seb.vo.CourseDetailVO;
+import seb.vo.CourseStudyVO;
 import seb.common.PageResult;
 import seb.vo.CourseVO;
 import seb.dto.CourseApplyDTO;
@@ -29,7 +31,7 @@ public interface CourseService {
      * @param id 课程ID
      * @return 含 {@code course} / {@code chapters} / {@code purchased} 的 Map
      */
-    Map<String, Object> detail(Long id);
+    CourseDetailVO detail(Long id);
 
     /**
      * 收藏 / 取消收藏（切换式）。
@@ -46,7 +48,7 @@ public interface CourseService {
      * @param courseId 课程ID
      * @return 含 {@code course} / {@code chapters} / {@code progress} / {@code chapterId} 的 Map
      */
-    Map<String, Object> study(Long userId, Long courseId);
+    CourseStudyVO study(Long userId, Long courseId);
 
     /**
      * 查询当前用户已购买的课程列表。

@@ -10,6 +10,9 @@ import seb.auth.UserContext;
 import seb.common.BusinessException;
 import seb.common.PageResult;
 import seb.common.cache.ListCache;
+import seb.vo.ChapterVO;
+import seb.vo.CourseDetailVO;
+import seb.vo.CourseStudyVO;
 import seb.vo.CourseVO;
 import seb.dto.CourseApplyDTO;
 import seb.dto.CourseQuery;
@@ -98,18 +101,18 @@ public class CourseServiceImpl extends ServiceImpl<CourseMapper, Course> impleme
     }
 
     @Override
-    public Map<String, Object> detail(Long id) {
+    public CourseDetailVO detail(Long id) {
         Course course = this.getById(id);
         if (course == null || course.getStatus() != 1) throw new BusinessException("课程不存在或已下架");
         List<CourseChapter> chapters = courseChapterMapper.selectList(
                 new LambdaQueryWrapper<CourseChapter>()
                         .eq(CourseChapter::getCourseId, id)
                         .orderByAsc(CourseChapter::getSortNo));
-        Map<String, Object> map = new HashMap<>();
-        map.put("course", course);
-        map.put("chapters", chapters);
-        map.put("purchased", canStudy(UserContext.getUserId(), course));
-        return map;
+        CourseDetailVO vo = new CourseDetailVO();
+        vo.setCourse(CourseVO.of(course));
+        vo.setChapters(chapters.stream().map(ChapterVO::of).toList());
+        vo.setPurchased(canStudy(UserContext.getUserId(), course));
+        return vo;
     }
 
     @Override
@@ -129,7 +132,7 @@ public class CourseServiceImpl extends ServiceImpl<CourseMapper, Course> impleme
     }
 
     @Override
-    public Map<String, Object> study(Long userId, Long courseId) {
+    public CourseStudyVO study(Long userId, Long courseId) {
         Course course = this.getById(courseId);
         if (course == null) throw new BusinessException("课程不存在");
         if (course.getStatus() == null || course.getStatus() != 1) throw new BusinessException("课程已下架");
@@ -142,12 +145,12 @@ public class CourseServiceImpl extends ServiceImpl<CourseMapper, Course> impleme
                 new LambdaQueryWrapper<StudyRecord>()
                         .eq(StudyRecord::getUserId, userId)
                         .eq(StudyRecord::getCourseId, courseId));
-        Map<String, Object> map = new HashMap<>();
-        map.put("course", course);
-        map.put("chapters", chapters);
-        map.put("progress", record != null ? record.getProgress() : BigDecimal.ZERO);
-        map.put("chapterId", record != null ? record.getChapterId() : null);
-        return map;
+        CourseStudyVO vo = new CourseStudyVO();
+        vo.setCourse(CourseVO.of(course));
+        vo.setChapters(chapters.stream().map(ChapterVO::of).toList());
+        vo.setProgress(record != null ? record.getProgress() : BigDecimal.ZERO);
+        vo.setChapterId(record != null ? record.getChapterId() : null);
+        return vo;
     }
 
     @Override

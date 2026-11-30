@@ -1,5 +1,7 @@
 package seb.service;
 
+import seb.vo.JobApplicantVO;
+import seb.vo.JobApplicationVO;
 import seb.common.PageResult;
 import seb.dto.JobApplyDTO;
 import seb.dto.JobQuery;
@@ -74,7 +76,7 @@ public interface JobService {
      * @param jobId  职位ID
      * @return 候选人信息列表
      */
-    List<Map<String, Object>> myApplicants(Long userId, Long jobId);
+    List<JobApplicantVO> myApplicants(Long userId, Long jobId);
 
     /**
      * 查询当前用户（学生）的全部投递记录。
@@ -82,7 +84,7 @@ public interface JobService {
      * @param userId 用户ID
      * @return 投递记录列表
      */
-    List<Map<String, Object>> myApplications(Long userId);
+    List<JobApplicationVO> myApplications(Long userId);
 
     /**
      * 企业更新候选人投递状态。

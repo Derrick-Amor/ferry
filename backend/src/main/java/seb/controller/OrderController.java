@@ -5,6 +5,7 @@ import seb.common.PageResult;
 import seb.common.Result;
 import seb.dto.OrderCreateDTO;
 import seb.entity.Orders;
+import seb.vo.OrderDetailVO;
 import seb.vo.OrderVO;
 import seb.service.OrderService;
 import org.springframework.web.bind.annotation.*;
@@ -33,7 +34,7 @@ public class OrderController {
     }
 
     @GetMapping("/{id}")
-    public Result<Map<String, Object>> detail(@PathVariable Long id) {
+    public Result<OrderDetailVO> detail(@PathVariable Long id) {
         return Result.ok(orderService.detail(UserContext.getUserId(), id));
     }
 
