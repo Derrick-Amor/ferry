@@ -118,7 +118,22 @@ jobs:
         run: pip install pytest requests openpyxl
 
       - name: 跑接口用例
-        run: python -m pytest test/ -q --tb=short
+        run: |
+          set -o pipefail
+          python -m pytest test/ -q --tb=line 2>&1 | tee /tmp/pytest.log
+
+      # 把结果写进 Step Summary：跑完之后在 Actions 页面上直接能看到挂了哪几条，
+      # 不用翻几百行日志。失败时尤其有用——pytest 的 FAILED 行和断言值都在这儿。
+      - name: 写入结果摘要
+        if: always()
+        run: |
+          {
+            echo "### 接口用例结果"
+            echo ""
+            echo '```'
+            grep -aE "^(FAILED|ERROR)|passed|failed|error" /tmp/pytest.log | tail -40 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # 失败时把后端日志打出来：只看 pytest 的 401/500 没法定位，
       # 真正的堆栈在后端日志里。
