@@ -1,5 +1,6 @@
 package seb.ai.service.impl;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import jakarta.annotation.Resource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,6 +11,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import seb.ai.model.ChunkHit;
 import seb.ai.model.JobCriteria;
+import seb.ai.service.JobKnowledgeText;
 import seb.ai.service.KnowledgeRetrievalService;
 import seb.ai.service.RerankService;
 import seb.entity.Job;
@@ -74,9 +76,127 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalService 
     @Value("${ferry.ai.rerank-top-n:4}")
     private int defaultTopN;
 
+    /** 带硬条件时最多从库里枚举多少条岗位。24 条的量级远到不了，留上限是防数据涨起来后一次拉几千条 */
+    private static final int MAX_CRITERIA_JOBS = 40;
+
     @Override
     public List<ChunkHit> retrieve(String query, Integer sourceType, JobCriteria criteria, int topK, int topN) {
         return retrieve(query, sourceType, criteria, null, topK, topN);
+    }
+
+    @Override
+    public Retrieval retrieveDetailed(String query, Integer sourceType, JobCriteria criteria,
+                                      List<Long> jobIds, int topK, int topN) {
+        if (query == null || query.isBlank()) {
+            return new Retrieval(List.of(), 0);
+        }
+        boolean jobScope = sourceType == null || Integer.valueOf(SOURCE_TYPE_JOB).equals(sourceType);
+        boolean hasCondition = criteria != null && criteria.hasAny();
+        boolean bounded = jobIds != null && !jobIds.isEmpty();
+
+        // 有硬条件时，候选集由数据库枚举，语义只负责排序。
+        // 只靠向量召回再去筛城市，泛问句（「深圳有哪些岗位」）根本召回不全：
+        // 实测库里 8 条深圳岗位，topK=60 里只进来 1 条，剩下 7 条被
+        // 「语义上更像岗位描述」的其它城市岗位挤掉了。这不是模型的问题，是候选集的问题。
+        if (jobScope && hasCondition && !bounded) {
+            return retrieveByCriteria(query, criteria, topN > 0 ? topN : defaultTopN);
+        }
+
+        List<ChunkHit> hits = retrieve(query, sourceType, criteria, jobIds, topK, topN);
+        return new Retrieval(hits, hits.size());
+    }
+
+    /**
+     * 按硬条件从库里枚举岗位，再按语义排序。
+     *
+     * <p>SQL 只做能下推的条件（城市集合、实习），方向与经验用
+     * {@link JobCriteria#matches} 在 Java 里判——方向是「包含任一」的集合语义，
+     * 塞进 SQL 会变成一串 OR LIKE，不如交给已经写好的判定。
+     *
+     * <p>岗位刚上架、知识文档还没同步时，直接按 {@code job} 表拼正文兜底，
+     * 避免「职位页有、AI 说没有」再次出现。
+     *
+     * @param query    用户问题
+     * @param criteria 硬条件
+     * @param n        交给模型的条数
+     * @return 命中与符合条件的总数
+     */
+    Retrieval retrieveByCriteria(String query, JobCriteria criteria, int n) {
+        LambdaQueryWrapper<Job> wrapper = new LambdaQueryWrapper<Job>().eq(Job::getStatus, 1);
+        if (!criteria.getCities().isEmpty()) {
+            wrapper.in(Job::getCity, criteria.getCities());
+        }
+        if (criteria.isInternOnly()) {
+            wrapper.like(Job::getJobName, "实习");
+        }
+        wrapper.orderByDesc(Job::getListTime);
+
+        List<Job> candidates = jobMapper.selectList(wrapper);
+        List<Job> matched = candidates == null ? List.of()
+                : candidates.stream().filter(criteria::matches).limit(MAX_CRITERIA_JOBS).toList();
+        if (matched.isEmpty()) {
+            log.info("[retrieve] 条件 {} 在库里没有对应岗位", criteria);
+            return new Retrieval(List.of(), 0);
+        }
+
+        List<Long> jobIds = matched.stream().map(Job::getId).toList();
+        Map<Long, KnowledgeDoc> docByJob = new HashMap<>();
+        for (KnowledgeDoc doc : knowledgeDocMapper.selectList(new LambdaQueryWrapper<KnowledgeDoc>()
+                .eq(KnowledgeDoc::getSourceType, SOURCE_TYPE_JOB)
+                .eq(KnowledgeDoc::getStatus, 1)
+                .in(KnowledgeDoc::getJobId, jobIds))) {
+            docByJob.putIfAbsent(doc.getJobId(), doc);
+        }
+        Map<Long, Long> firstChunkByDoc = new HashMap<>();
+        if (!docByJob.isEmpty()) {
+            List<Long> docIds = docByJob.values().stream().map(KnowledgeDoc::getId).toList();
+            for (KnowledgeChunk chunk : knowledgeChunkMapper.selectList(new LambdaQueryWrapper<KnowledgeChunk>()
+                    .in(KnowledgeChunk::getDocId, docIds)
+                    .orderByAsc(KnowledgeChunk::getChunkNo))) {
+                firstChunkByDoc.putIfAbsent(chunk.getDocId(), chunk.getId());
+            }
+        }
+
+        List<ChunkHit> hits = new ArrayList<>(matched.size());
+        for (Job job : matched) {
+            KnowledgeDoc doc = docByJob.get(job.getId());
+            ChunkHit hit = new ChunkHit();
+            hit.setJobId(job.getId());
+            hit.setSourceType(SOURCE_TYPE_JOB);
+            hit.setChunkNo(0);
+            hit.setCity(job.getCity());
+            hit.setSalary(JobKnowledgeText.formatSalary(job.getSalaryMin(), job.getSalaryMax()));
+            if (doc != null) {
+                hit.setDocId(doc.getId());
+                hit.setTitle(doc.getTitle());
+                hit.setContent(doc.getContent());
+                // 引用卡片要一个稳定 id；文档存在但分块还没建时用负数兜底，保证前端列表 key 唯一
+                hit.setChunkId(firstChunkByDoc.getOrDefault(doc.getId(), -job.getId()));
+            } else {
+                hit.setTitle(JobKnowledgeText.title(job));
+                hit.setContent(JobKnowledgeText.content(job));
+                hit.setChunkId(-job.getId());
+            }
+            hits.add(hit);
+        }
+
+        // 语义只负责排序：条数不多时重排足够快，且能让最贴合问题的排前面
+        List<String> contents = hits.stream().map(ChunkHit::getContent).toList();
+        List<RerankService.Score> scores = rerankService.rerank(query, contents, n);
+        List<ChunkHit> ranked;
+        if (scores.isEmpty()) {
+            log.warn("[retrieve] 重排不可用，按上架时间返回 {} 条", Math.min(n, hits.size()));
+            ranked = new ArrayList<>(hits.subList(0, Math.min(n, hits.size())));
+        } else {
+            ranked = new ArrayList<>(scores.size());
+            for (RerankService.Score score : scores) {
+                ChunkHit hit = hits.get(score.index());
+                hit.setRerankScore(score.score());
+                ranked.add(hit);
+            }
+        }
+        log.info("[retrieve] 条件 {} 命中 {} 条岗位，交给模型 {} 条", criteria, matched.size(), ranked.size());
+        return new Retrieval(ranked, matched.size());
     }
 
     @Override

@@ -59,6 +59,17 @@ public interface CourseService {
     List<CourseVO> myCourses(Long userId);
 
     /**
+     * 查询当前用户收藏的课程，按收藏时间倒序。
+     *
+     * <p>「我的收藏」是一个页面，课程与职位都要能出现。之前只有职位有列表接口，
+     * 课程收藏点了按钮、库里也有记录，但页面上永远看不到——用户以为收藏没生效。
+     *
+     * @param userId 用户ID
+     * @return 课程列表；没有收藏时返回空列表
+     */
+    List<CourseVO> myCollections(Long userId);
+
+    /**
      * 上报学习进度（不存在则新建；免费课首次学习会累加报名人数）。
      *
      * @param userId 用户ID

@@ -31,10 +31,11 @@ public interface JobService {
     /**
      * 职位详情。
      *
-     * @param id 职位ID
-     * @return 职位实体
+     * @param id     职位ID
+     * @param userId 当前用户ID，可为 null（未登录）；用于回填「是否已收藏」
+     * @return 职位视图
      */
-    JobVO detail(Long id);
+    JobVO detail(Long id, Long userId);
 
     /**
      * 收藏 / 取消收藏（切换式）。

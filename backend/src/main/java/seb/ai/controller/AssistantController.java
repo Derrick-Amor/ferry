@@ -76,6 +76,9 @@ public class AssistantController {
         head.put("hitCount", session.hitCount());
         // 拒答时前端的空态要能解释「差多少」，这个分数就是解释
         head.put("topScore", session.topScore());
+        // auto 请求下前端不知道最终走了哪条链路，这里回传：
+        // 岗位链路才有引用区与「依据在架职位」的标注，学习答疑不该显示
+        head.put("scope", session.scope());
         if (!send(emitter, "citations", head)) {
             emitter.complete();
             return emitter;

@@ -78,10 +78,17 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
     }
 
     @Override
-    public JobVO detail(Long id) {
+    public JobVO detail(Long id, Long userId) {
         Job job = this.getById(id);
         if (job == null || job.getStatus() != 1) throw new BusinessException("职位不存在或已下架");
-        return JobVO.of(job);
+        JobVO vo = JobVO.of(job);
+        // 收藏按钮的初始状态。未登录时不查库，直接保持 false。
+        Long count = userId == null ? null : jobCollectMapper.selectCount(
+                new LambdaQueryWrapper<JobCollect>()
+                        .eq(JobCollect::getUserId, userId)
+                        .eq(JobCollect::getJobId, id));
+        vo.setCollected(count != null && count > 0);
+        return vo;
     }
 
     @Override

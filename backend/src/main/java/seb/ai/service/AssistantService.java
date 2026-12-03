@@ -33,8 +33,11 @@ public interface AssistantService {
      * @param hitCount  重排后保留的条数
      * @param topScore  最高相关度；拒答时也返回，便于前端解释「为什么没答」
      * @param model     生成模型名，便于前端与日志核对
+     * @param scope     实际使用的链路（tutor / job）。auto 请求下由服务端判定，
+     *                  前端据此决定要不要显示「依据在架职位」与引用区
      */
     record Session(List<CitationVO> citations, Flux<String> answer,
-                   boolean rejected, int hitCount, double topScore, String model) {
+                   boolean rejected, int hitCount, double topScore, String model,
+                   String scope) {
     }
 }

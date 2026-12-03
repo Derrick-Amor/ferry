@@ -3,19 +3,19 @@ import { computed, ref } from 'vue'
 import AssistantChat from '@/components/AssistantChat.vue'
 
 const props = defineProps({
-  // 问答类型：tutor 学习答疑 / job 岗位咨询
-  scope: { type: String, default: 'tutor' },
-  // 场景提示：课程名、职位名；面板副标题里会带出来，让人知道在问什么范围
-  context: { type: String, default: '' }
+  // 默认 auto：用户在课程页问岗位、在职位页问概念，都不该被入口挡住
+  scope: { type: String, default: 'auto' },
+  // 场景提示：课程名、职位名
+  context: { type: String, default: '' },
+  // 职位详情页传当前职位 id，让「它要求什么学历」有确定指代
+  contextJobId: { type: Number, default: null }
 })
 
 const open = ref(false)
 
-// 副标题把「在什么范围里问」讲清楚：答疑带课程名，岗位咨询带职位名
 const subtitle = computed(() => {
-  const label = props.scope === 'job' ? '岗位咨询' : '学习答疑'
   const ctx = (props.context || '').trim()
-  return ctx ? `${label} · ${ctx}` : label
+  return ctx || '学习与岗位，都可以问'
 })
 </script>
 
@@ -29,7 +29,7 @@ const subtitle = computed(() => {
           <button class="close" aria-label="收起" @click="open = false">×</button>
         </header>
         <div class="sheet-body">
-          <AssistantChat :scope="scope" :context="context" compact />
+          <AssistantChat :scope="scope" :context="context" :context-job-id="contextJobId" compact />
         </div>
       </section>
     </transition>
@@ -55,7 +55,7 @@ const subtitle = computed(() => {
 
 .sheet {
   position: absolute; right: 0; bottom: 68px;
-  width: 380px; height: min(66vh, 580px);
+  width: 400px; height: min(72vh, 640px);
   display: flex; flex-direction: column; padding: 14px 16px;
   box-shadow: var(--shadow);
 }
@@ -64,7 +64,7 @@ const subtitle = computed(() => {
 .sheet-sub { flex: 1; color: var(--text-faint); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .close { border: none; background: transparent; color: var(--text-faint); font-size: 20px; line-height: 1; cursor: pointer; }
 .close:hover { color: var(--text); }
-.sheet-body { flex: 1; min-height: 0; padding-top: 8px; display: flex; }
+.sheet-body { flex: 1; min-height: 0; padding-top: 10px; display: flex; }
 .sheet-body > * { flex: 1; min-height: 0; }
 
 .pop-enter-active, .pop-leave-active { transition: opacity .16s, transform .16s; }
@@ -72,6 +72,6 @@ const subtitle = computed(() => {
 
 @media (max-width: 520px) {
   .dock { right: 14px; bottom: 14px; }
-  .sheet { width: calc(100vw - 28px); height: 72vh; }
+  .sheet { width: calc(100vw - 28px); height: 76vh; }
 }
 </style>

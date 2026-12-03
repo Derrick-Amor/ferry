@@ -12,7 +12,6 @@ import seb.entity.KnowledgeDoc;
 import seb.mapper.JobMapper;
 import seb.mapper.KnowledgeDocMapper;
 
-import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -70,7 +69,7 @@ public class JobKnowledgeSyncService {
 
         for (Job job : jobs) {
             onlineJobIds.add(job.getId());
-            String content = buildContent(job);
+            String content = JobKnowledgeText.content(job);
             String hash = DigestUtil.sha256Hex(content);
             KnowledgeDoc doc = existing.stream()
                     .filter(d -> job.getId().equals(d.getJobId()))
@@ -78,7 +77,7 @@ public class JobKnowledgeSyncService {
 
             if (doc == null) {
                 KnowledgeDoc row = new KnowledgeDoc();
-                row.setTitle(buildTitle(job));
+                row.setTitle(JobKnowledgeText.title(job));
                 row.setContent(content);
                 row.setSourceType(SOURCE_TYPE_JOB);
                 row.setJobId(job.getId());
@@ -88,7 +87,7 @@ public class JobKnowledgeSyncService {
                 knowledgeDocMapper.insert(row);
                 created++;
             } else if (!hash.equals(doc.getContentHash()) || doc.getStatus() == null || doc.getStatus() != 1) {
-                doc.setTitle(buildTitle(job));
+                doc.setTitle(JobKnowledgeText.title(job));
                 doc.setContent(content);
                 doc.setContentHash(hash);
                 doc.setStatus(1);
@@ -113,67 +112,6 @@ public class JobKnowledgeSyncService {
         SyncResult result = new SyncResult(created, updated, skipped, disabled, jobs.size());
         log.info("[job-sync] 在架职位 {} 条：新增 {}，更新 {}，未变 {}，下架禁用 {}", jobs.size(), created, updated, skipped, disabled);
         return result;
-    }
-
-    /**
-     * 拼一条职位的检索正文。
-     *
-     * <p>先列结构化字段，再贴原始描述：字段决定「能不能被条件命中」
-     * （城市、薪资、学历都是用户会直接问的词），描述决定「能不能被语义命中」。
-     *
-     * @param job 职位
-     * @return Markdown 正文
-     */
-    private String buildContent(Job job) {
-        StringBuilder sb = new StringBuilder(512);
-        sb.append("## 基本信息\n");
-        sb.append("- 公司：").append(nullToDash(job.getCompanyName())).append('\n');
-        sb.append("- 岗位：").append(nullToDash(job.getJobName())).append('\n');
-        sb.append("- 城市：").append(nullToDash(job.getCity())).append('\n');
-        sb.append("- 薪资：").append(formatSalary(job.getSalaryMin(), job.getSalaryMax())).append('\n');
-        sb.append("- 学历：").append(nullToDash(job.getEducation())).append('\n');
-        sb.append("- 经验：").append(nullToDash(job.getExperience())).append('\n');
-        sb.append("- 方向：").append(nullToDash(job.getJobCategory())).append("\n\n");
-        sb.append("## 岗位描述\n").append(nullToDash(job.getDescription())).append('\n');
-        return sb.toString();
-    }
-
-    /**
-     * 引用卡片上的标题：公司在前，岗位在后。
-     *
-     * @param job 职位
-     * @return 形如「星海科技有限公司 · Java 后端开发工程师」
-     */
-    private String buildTitle(Job job) {
-        String company = job.getCompanyName() == null ? "" : job.getCompanyName().trim();
-        String name = job.getJobName() == null ? "" : job.getJobName().trim();
-        String title = company.isEmpty() ? name : company + " · " + name;
-        return title.length() <= 200 ? title : title.substring(0, 200);
-    }
-
-    /**
-     * 薪资格式化。字段可能为空，缺一个就只写另一个。
-     *
-     * @param min 下限
-     * @param max 上限
-     * @return 形如「15000-25000 元/月」；都为空时返回「面议」
-     */
-    private String formatSalary(BigDecimal min, BigDecimal max) {
-        if (min == null && max == null) {
-            return "面议";
-        }
-        if (min == null) {
-            return max.stripTrailingZeros().toPlainString() + " 元/月以内";
-        }
-        if (max == null) {
-            return min.stripTrailingZeros().toPlainString() + " 元/月起";
-        }
-        return min.stripTrailingZeros().toPlainString() + "-"
-                + max.stripTrailingZeros().toPlainString() + " 元/月";
-    }
-
-    private String nullToDash(String value) {
-        return value == null || value.isBlank() ? "未填写" : value.trim();
     }
 
     /**

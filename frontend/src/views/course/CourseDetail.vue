@@ -13,8 +13,10 @@ onMounted(async () => { data.value = await detail(route.params.id) })
 
 async function onCollect() {
   if (!auth.isLogin) return router.push('/login')
+  // 接口是开关：收藏 / 取消收藏都走它，本地状态跟着翻面
   await collect(route.params.id)
-  toast('已收藏', 'success')
+  data.value.collected = !data.value.collected
+  toast(data.value.collected ? '已收藏，可在「我的收藏」查看' : '已取消收藏', 'success')
 }
 async function onStudy() {
   if (!auth.isLogin) return router.push('/login')
@@ -61,7 +63,9 @@ async function onCart() {
           <p class="side-price">{{ data.course.isFree ? '免费' : '¥' + data.course.price }}</p>
           <button v-if="data.purchased" class="btn btn-primary" style="width:100%" @click="onStudy">开始学习</button>
           <button v-else class="btn btn-primary" style="width:100%" @click="onCart">加入购物车</button>
-          <button class="btn btn-ghost" style="width:100%; margin-top:10px" @click="onCollect">收藏</button>
+          <button class="btn btn-ghost" :class="{ 'is-collected': data.collected }" style="width:100%; margin-top:10px" @click="onCollect">
+            {{ data.collected ? '已收藏' : '收藏' }}
+          </button>
         </div>
       </aside>
     </div>
@@ -69,6 +73,9 @@ async function onCart() {
 </template>
 
 <style scoped>
+
+/* 已收藏：按钮不能还是「收藏」，否则用户会以为没点上 */
+.btn-ghost.is-collected { color: var(--firefly-soft); border-color: rgba(139, 92, 246, .45); background: rgba(139, 92, 246, .06); }
 .detail-grid { display: grid; grid-template-columns: 1fr 300px; gap: 40px; }
 .tags { display: flex; gap: 8px; margin-bottom: 12px; }
 .title { font-size: 2.2rem; line-height: 1.3; }

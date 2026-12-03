@@ -55,6 +55,14 @@ public class JobVO {
     private LocalDateTime updateTime;
 
     /**
+     * 当前用户是否已收藏。
+     *
+     * <p>列表接口不填（恒为 false），只有详情接口会按登录用户回填——
+     * 为了一个按钮状态给列表每一条都查一次收藏表，不值得。
+     */
+    private Boolean collected;
+
+    /**
      * 实体转视图。
      *
      * @param job 实体；为 null 时返回 null
@@ -82,6 +90,8 @@ public class JobVO {
         vo.setStatus(job.getStatus());
         vo.setCreateTime(job.getCreateTime());
         vo.setUpdateTime(job.getUpdateTime());
+        // 默认未收藏：列表接口不查收藏表，详情接口会覆盖这个值
+        vo.setCollected(false);
         return vo;
     }
 }

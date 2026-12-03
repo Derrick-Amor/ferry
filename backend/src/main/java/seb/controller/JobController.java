@@ -31,7 +31,7 @@ public class JobController {
 
     @GetMapping("/{id}")
     public Result<JobVO> detail(@PathVariable Long id) {
-        return Result.ok(jobService.detail(id));
+        return Result.ok(jobService.detail(id, UserContext.getUserId()));
     }
 
     @PostMapping("/collect/{id}")

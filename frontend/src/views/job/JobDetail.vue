@@ -21,8 +21,10 @@ function needLogin() { if (!auth.isLogin) { router.push('/login'); return false 
 
 async function onCollect() {
   if (!needLogin()) return
+  // 收藏接口是开关，返回后本地同步状态——按钮上要能看出「已经收过了」
   await collect(route.params.id)
-  toast('已收藏', 'success')
+  job.value.collected = !job.value.collected
+  toast(job.value.collected ? '已收藏，可在「我的收藏」查看' : '已取消收藏', 'success')
 }
 async function onApply() {
   if (!needLogin()) return
@@ -85,7 +87,9 @@ function onInterviewStarted(interviewId) {
           <button class="btn btn-primary practice-btn" @click="onInterview">模拟面试练习</button>
           <p class="practice-sub">AI 出题，只给你自己看</p>
           <button class="btn btn-ghost" style="width:100%; margin-top:14px" @click="onApply">投递简历</button>
-          <button class="btn btn-ghost" style="width:100%; margin-top:10px" @click="onCollect">收藏</button>
+          <button class="btn btn-ghost" :class="{ 'is-collected': job.collected }" style="width:100%; margin-top:10px" @click="onCollect">
+            {{ job.collected ? '已收藏' : '收藏' }}
+          </button>
         </div>
       </aside>
     </div>
@@ -122,13 +126,16 @@ function onInterviewStarted(interviewId) {
     </div>
 
     <!-- 岗位咨询浮标：职位名带上，模型知道用户问的是哪一个岗位 -->
-    <AssistantDock scope="job" :context="job.jobName || ''" />
+    <AssistantDock scope="auto" :context="job.jobName || ''" :context-job-id="job.id" />
 
     <InterviewStartDialog v-model="showInterview" :job="job" @started="onInterviewStarted" />
   </div>
 </template>
 
 <style scoped>
+
+/* 已收藏：按钮不能还是「收藏」，否则用户会以为没点上 */
+.btn-ghost.is-collected { color: var(--firefly-soft); border-color: rgba(139, 92, 246, .45); background: rgba(139, 92, 246, .06); }
 .detail-grid { display: grid; grid-template-columns: 1fr 300px; gap: 40px; }
 .tags { display: flex; gap: 8px; margin-bottom: 12px; }
 .title { font-size: 2.2rem; line-height: 1.3; }

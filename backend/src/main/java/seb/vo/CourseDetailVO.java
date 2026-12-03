@@ -19,4 +19,7 @@ public class CourseDetailVO {
 
     /** 当前用户能否学习（免费课或已购买），未登录时为 false */
     private Boolean purchased;
+
+    /** 当前用户是否已收藏；未登录时为 false */
+    private Boolean collected;
 }

@@ -41,4 +41,32 @@ public interface KnowledgeRetrievalService {
      */
     List<ChunkHit> retrieve(String query, Integer sourceType, JobCriteria criteria,
                             List<Long> jobIds, int topK, int topN);
+
+    /**
+     * 检索并带回「符合条件的岗位总数」。
+     *
+     * <p>为什么需要这个总数：带硬条件的提问（「深圳有哪些岗位」「广东省内」）里，
+     * 候选集由数据库枚举，命中的条数可能多于这次愿意交给模型的条数。
+     * 只给模型 4 条却不告诉它还有更多，它就会说「库里只有这些」——
+     * 这正是用户报过的现象。
+     *
+     * @param query      用户问题
+     * @param sourceType 来源类型：1 课程章节 / 2 职位描述
+     * @param criteria   岗位硬条件；为空时退回语义召回
+     * @param jobIds     追问限定岗位；为空表示不限
+     * @param topK       语义召回条数（仅无硬条件时生效）
+     * @param topN       交给模型的条数
+     * @return 命中块与符合条件的总数
+     */
+    Retrieval retrieveDetailed(String query, Integer sourceType, JobCriteria criteria,
+                               List<Long> jobIds, int topK, int topN);
+
+    /**
+     * 一次检索的结果。
+     *
+     * @param hits  按相关度降序的命中
+     * @param total 满足硬条件的岗位总数（不受 topN 截断影响）
+     */
+    record Retrieval(List<ChunkHit> hits, int total) {
+    }
 }

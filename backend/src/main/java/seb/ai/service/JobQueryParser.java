@@ -8,8 +8,10 @@ import seb.entity.Job;
 import seb.mapper.JobMapper;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * 岗位提问的条件解析器：把「杭州有没有后端岗位」翻译成
@@ -34,6 +36,9 @@ public class JobQueryParser {
     @Resource
     private JobCategoryDictionary categoryDictionary;
 
+    @Resource
+    private JobRegionDictionary regionDictionary;
+
     private volatile List<String> cachedCities = List.of();
 
     private volatile long cachedAt = 0L;
@@ -51,10 +56,28 @@ public class JobQueryParser {
         }
         String text = question.toLowerCase(Locale.ROOT);
 
+        // 先按城市精确匹配：库里有的城市名出现在句子里，就是那个城市
+        boolean cityMatched = false;
         for (String city : cities()) {
             if (text.contains(city.toLowerCase(Locale.ROOT))) {
                 criteria.setCity(city);
+                criteria.getCities().add(city);
+                cityMatched = true;
                 break;
+            }
+        }
+        // 没命中城市时看是不是在问一个地区（「广东省内」「珠三角」）。
+        // 展开成城市集合，并且只保留库里真有在架岗位的城市——
+        // 否则「广东」会展开出二十个城市，SQL 里出现一堆永远查不到的空条件。
+        if (!cityMatched) {
+            JobRegionDictionary.RegionHit region = regionDictionary.match(text);
+            if (region != null) {
+                Set<String> known = new HashSet<>(cities());
+                List<String> expanded = region.cities().stream().filter(known::contains).toList();
+                if (!expanded.isEmpty()) {
+                    criteria.setCity(region.region());
+                    criteria.getCities().addAll(expanded);
+                }
             }
         }
 

@@ -93,7 +93,7 @@ async function markDone() {
     </div>
 
     <!-- 课程学习页的浮标走学习答疑：课程名作为背景提示，模型讲的时候能对上正在学的内容 -->
-    <AssistantDock scope="tutor" :context="data.course?.courseName || ''" />
+    <AssistantDock scope="auto" :context="data.course?.courseName || ''" />
   </div>
 </template>
 

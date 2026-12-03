@@ -49,7 +49,15 @@ class JobQueryParserTest {
                 return List.of("杭州", "北京");
             }
         };
+        JobRegionDictionary regions = new JobRegionDictionary();
+        ReflectionTestUtils.setField(regions, "location", "file:" + realRegionFile());
+        regions.load();
+        assertThat(regions.match("广东省内"))
+                .as("地区词典应加载成功，否则省份提问会静默失去地点条件")
+                .isNotNull();
+
         ReflectionTestUtils.setField(parser, "categoryDictionary", dictionary);
+        ReflectionTestUtils.setField(parser, "regionDictionary", regions);
     }
 
     @Test
@@ -108,6 +116,37 @@ class JobQueryParserTest {
     }
 
     @Test
+    @DisplayName("问省份时展开成城市集合，且只保留库里真有岗位的城市")
+    void regionExpandsToKnownCities() {
+        JobCriteria c = parserWithCities(List.of("广州", "深圳", "成都")).parse("广东省内有哪些岗位");
+
+        assertThat(c.getCities()).as("展开后的城市用于 SQL 过滤").containsExactlyInAnyOrder("广州", "深圳");
+        assertThat(c.getCity()).as("展示要还原用户说法").isEqualTo("广东");
+        assertThat(c.hasAny()).isTrue();
+    }
+
+    @Test
+    @DisplayName("省份展开后，省外岗位不满足条件（成都不能被算作广东）")
+    void regionRejectsOutsideCity() {
+        JobCriteria c = parserWithCities(List.of("广州", "深圳", "成都")).parse("广东省内有哪些岗位");
+
+        assertThat(c.matches(job("深圳"))).isTrue();
+        assertThat(c.matches(job("广州"))).isTrue();
+        assertThat(c.matches(job("成都")))
+                .as("用户报过「广东省内」把成都列进来，这条断言就是钉子")
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName("问具体城市时优先按城市匹配，不会展开成整个省")
+    void cityBeatsRegion() {
+        JobCriteria c = parserWithCities(List.of("广州", "深圳")).parse("深圳有哪些岗位");
+
+        assertThat(c.getCities()).containsExactly("深圳");
+        assertThat(c.getCity()).isEqualTo("深圳");
+    }
+
+    @Test
     @DisplayName("「实习」独占经验条件，且优先于应届")
     void internTakesPrecedence() {
         JobCriteria intern = parser.parse("有实习岗位吗");
@@ -158,6 +197,8 @@ class JobQueryParserTest {
         };
         ReflectionTestUtils.setField(noCity, "categoryDictionary",
                 ReflectionTestUtils.getField(parser, "categoryDictionary"));
+        ReflectionTestUtils.setField(noCity, "regionDictionary",
+                ReflectionTestUtils.getField(parser, "regionDictionary"));
 
         noCity.parse("后端岗位");
         noCity.parse("前端岗位");
@@ -167,13 +208,47 @@ class JobQueryParserTest {
                 .isEqualTo(2);
     }
 
+    /** 用指定城市列表构造解析器，并复用已加载的两本词典 */
+    private JobQueryParser parserWithCities(List<String> cities) {
+        JobQueryParser p = new JobQueryParser() {
+            @Override
+            List<String> loadCities() {
+                return cities;
+            }
+        };
+        ReflectionTestUtils.setField(p, "categoryDictionary",
+                ReflectionTestUtils.getField(parser, "categoryDictionary"));
+        ReflectionTestUtils.setField(p, "regionDictionary",
+                ReflectionTestUtils.getField(parser, "regionDictionary"));
+        return p;
+    }
+
+    private static seb.entity.Job job(String city) {
+        seb.entity.Job job = new seb.entity.Job();
+        job.setCity(city);
+        return job;
+    }
+
     /**
-     * 定位仓库里的真实关键词表。
+     * 定位仓库里的真实地区词表。
      *
      * <p>surefire 的工作目录是 {@code backend/}，IDE 里可能是仓库根目录，
      * 所以逐级往上找，找不到就直接失败——宁可测试红，也不能让方向过滤
      * 在「空表」状态下静默通过（HANDOFF §13 的教训）。
      */
+    private static String realRegionFile() {
+        Path dir = Paths.get(System.getProperty("user.dir")).toAbsolutePath();
+        List<Path> tried = new ArrayList<>();
+        for (int i = 0; i < 3 && dir != null; i++, dir = dir.getParent()) {
+            Path candidate = dir.resolve("config").resolve("job-regions.json");
+            tried.add(candidate);
+            if (Files.isRegularFile(candidate)) {
+                return candidate.toString();
+            }
+        }
+        throw new IllegalStateException("找不到 config/job-regions.json，试过：" + tried);
+    }
+
     private static String realKeywordFile() {
         Path dir = Paths.get(System.getProperty("user.dir")).toAbsolutePath();
         List<Path> tried = new ArrayList<>();

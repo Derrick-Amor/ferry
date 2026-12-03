@@ -52,6 +52,17 @@ public class CourseController {
         return Result.ok(courseService.myCourses(UserContext.getUserId()));
     }
 
+    /**
+     * 我收藏的课程。
+     *
+     * <p>路径是两段（/my/collections），不会和 {@code /{id}} 冲突；
+     * 但别改成 {@code /myCollections}——那是单段，会被当成课程 ID。
+     */
+    @GetMapping("/my/collections")
+    public Result<List<CourseVO>> myCollections() {
+        return Result.ok(courseService.myCollections(UserContext.getUserId()));
+    }
+
     @PostMapping("/progress")
     public Result<Void> saveProgress(@RequestBody StudyProgressDTO dto) {
         courseService.saveProgress(UserContext.getUserId(), dto);

@@ -8,6 +8,8 @@ import seb.dto.UpdateUserInfoDTO;
 import seb.vo.LoginVO;
 import seb.vo.UserVO;
 
+import org.springframework.web.multipart.MultipartFile;
+
 import java.util.Map;
 
 /**
@@ -42,12 +44,27 @@ public interface UserService {
     UserVO getInfo(Long userId);
 
     /**
-     * 更新当前用户的昵称、真实姓名、头像。
+     * 更新当前用户的昵称、真实姓名、手机号、邮箱、头像。
+     *
+     * <p>手机号与邮箱都做了查重：前者是密码找回凭证，重复会让「忘记密码」无法定位账号；
+     * 后者在注册时就是唯一的，编辑时不该破例。
      *
      * @param userId 用户ID
-     * @param dto    待更新字段
+     * @param dto    待更新字段；为 null 的字段保持原值
      */
     void updateInfo(Long userId, UpdateUserInfoDTO dto);
+
+    /**
+     * 上传并替换头像。
+     *
+     * <p>只接受图片（jpg/png/webp/gif）且不超过 2MB。文件名由服务端生成，
+     * 不用原文件名——原文件名既可能重复，也可能带路径。
+     *
+     * @param userId 用户ID
+     * @param file   上传的图片
+     * @return 可访问的头像地址（形如 {@code /uploads/avatar/xxx.png}）
+     */
+    String uploadAvatar(Long userId, MultipartFile file);
 
     /**
      * 校验原密码后修改密码。

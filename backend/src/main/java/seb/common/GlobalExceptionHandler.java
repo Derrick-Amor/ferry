@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -91,6 +92,19 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(Result.fail(405, "请求方法不支持"));
+    }
+
+    /**
+     * 上传文件超过 multipart 上限（application.properties 里是 10MB）。
+     *
+     * <p>不加这一条时会落到「系统异常」，用户看到的是「服务器炸了」，
+     * 实际原因只是图片太大——这是最容易被当成 bug 报上来的一类错误。
+     */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<Result<Void>> handleUploadTooLarge(MaxUploadSizeExceededException e) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Result.fail(ResultCode.BAD_REQUEST.getCode(), "上传文件过大，请压缩后重试"));
     }
 
     @ExceptionHandler(Exception.class)

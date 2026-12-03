@@ -16,12 +16,15 @@ import seb.ai.model.JobCriteria;
 import seb.ai.service.AssistantService;
 import seb.ai.service.JobQueryParser;
 import seb.ai.service.KnowledgeRetrievalService;
+import seb.ai.service.QuestionRouter;
 import seb.ai.vo.CitationVO;
 import seb.common.BusinessException;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -71,6 +74,30 @@ public class AssistantServiceImpl implements AssistantService {
     /** 指代词：命中则说明这一问很可能在追问上一轮 */
     private static final Set<String> FOLLOW_UP_TOKENS = Set.of("它", "这个", "那个", "这些", "那些", "还有", "呢");
 
+    /**
+     * 明确的指代词：只有命中它，才把检索范围收窄到上一轮引用的岗位。
+     *
+     * <p>比 {@link #FOLLOW_UP_TOKENS} 窄：「还有」「呢」只是语气，
+     * 「RAG 应用工程师呢」里有「呢」却是一个新对象，收窄范围就查不到它。
+     */
+    private static final Set<String> REFERENT_TOKENS = Set.of(
+            "它", "这个", "那个", "该岗位", "这岗位", "这条", "这家", "那家", "此岗位");
+
+    /** 列清单类提问的标志词 */
+    private static final List<String> LISTING_WORDS = List.of(
+            "有哪些", "哪些", "都有什么", "有什么岗", "岗位列表", "都有啥");
+
+    /**
+     * 问「某条记录的具体属性」的词。
+     *
+     * <p>「广东的岗位」是清单，「广东岗位的薪资要求」不是——后者要的是解析，
+     * 不是枚举。命中这些词就不走拼装清单，免得答非所问。
+     */
+    private static final List<String> ANALYSIS_WORDS = List.of(
+            "最高", "最低", "哪个", "哪家", "哪条", "适合", "推荐", "对比", "比较",
+            "区别", "怎么样", "如何", "为什么", "前景", "要求", "职责", "做什么",
+            "工作内容", "薪资", "工资", "待遇", "多少钱", "学历", "经验", "几年");
+
     @Resource
     private ChatClient.Builder chatClientBuilder;
 
@@ -88,6 +115,10 @@ public class AssistantServiceImpl implements AssistantService {
 
     @Value("${ferry.ai.rerank-top-n:4}")
     private int topN;
+
+    /** 「深圳有哪些岗位」这类列清单提问交给模型的条数；比普通问答宽，否则只能列出前 4 条 */
+    @Value("${ferry.ai.job-list-top-n:15}")
+    private int jobListTopN;
 
     /** 重排分的拒答阈值（岗位场景标定） */
     @Value("${ferry.ai.reject-score-threshold:0.38}")
@@ -121,6 +152,16 @@ public class AssistantServiceImpl implements AssistantService {
         if (AssistantChatDTO.SCOPE_JOB.equals(scope)) {
             return prepareJob(dto);
         }
+        // auto（以及未传 scope 的老客户端）：按问题内容分流。
+        // 两条链路的差别不只是「有没有引用」，而是「允不允许模型自由发挥」，
+        // 所以分流必须发生在调用模型之前，不能生成完再补引用。
+        if (AssistantChatDTO.SCOPE_AUTO.equals(scope) || scope == null || scope.isBlank()) {
+            JobCriteria criteria = jobQueryParser.parse(question);
+            boolean job = QuestionRouter.looksLikeJobQuestion(question, criteria, dto.getContextJobIds());
+            log.info("[assistant] scope=auto → {} 问题长度={}", job ? "job" : "tutor",
+                    question == null ? 0 : question.length());
+            return job ? prepareJob(dto, criteria) : prepareTutor(dto);
+        }
         return prepareTutor(dto);
     }
 
@@ -149,7 +190,7 @@ public class AssistantServiceImpl implements AssistantService {
         spec.user(dto.getQuestion());
 
         Flux<String> answer = spec.stream().content().timeout(Duration.ofSeconds(90));
-        return new Session(List.of(), answer, false, 0, 0d, chatModel);
+        return new Session(List.of(), answer, false, 0, 0d, chatModel, AssistantChatDTO.SCOPE_TUTOR);
     }
 
     /**
@@ -195,9 +236,19 @@ public class AssistantServiceImpl implements AssistantService {
      * @return 会话
      */
     private Session prepareJob(AssistantChatDTO dto) {
+        return prepareJob(dto, jobQueryParser.parse(dto.getQuestion()));
+    }
+
+    /**
+     * 岗位咨询主流程。
+     *
+     * @param dto      请求
+     * @param criteria 已解析出的硬条件；auto 分流时已经算过一次，这里复用避免重复解析
+     * @return 会话
+     */
+    private Session prepareJob(AssistantChatDTO dto, JobCriteria criteria) {
         String question = dto.getQuestion();
         String query = buildRetrievalQuery(question, dto.getHistory());
-        JobCriteria criteria = jobQueryParser.parse(question);
         boolean followUp = isFollowUp(question, dto.getHistory());
 
         // 最后一道边界：与岗位完全无关的提问不硬答。
@@ -205,37 +256,59 @@ public class AssistantServiceImpl implements AssistantService {
         // 否则「今天天气」也会被塞一堆岗位记录。
         if (!followUp && !criteria.hasAny() && !hasJobIntent(question)) {
             log.info("[assistant] scope=job 非岗位提问，引导");
-            return new Session(List.of(), Flux.just(JOB_OFF_TOPIC_ANSWER), true, 0, 0d, chatModel);
+            return new Session(List.of(), Flux.just(JOB_OFF_TOPIC_ANSWER), true, 0, 0d, chatModel,
+                    AssistantChatDTO.SCOPE_JOB);
         }
 
         // 追问带了上一轮引用的岗位：把检索限定在这几条里，让「它」有确定指代。
-        // 此时忽略本句解析出的硬条件——用户在问「这个岗位」，某个城市词不该把它筛掉。
+        //
+        // 这里曾经只看「有没有带 jobId」，不看这句话有没有指代——于是「深圳有哪些岗位」
+        // 之后再问「RAG 应用工程师呢」，范围被锁死在上一轮的 3 条里，模型据此断言
+        // 「深圳只有 AI Agent 一条」。8 条深圳岗位都在库里，是候选集被人为缩小了。
+        // 现在只有出现「它 / 这个 / 这家」这类指代词才收起范围；问一个新名字就是新检索。
         List<Long> contextJobIds = dto.getContextJobIds();
-        boolean bounded = contextJobIds != null && !contextJobIds.isEmpty();
+        boolean bounded = contextJobIds != null && !contextJobIds.isEmpty() && hasReferent(question);
 
-        List<ChunkHit> hits = bounded
-                ? knowledgeRetrievalService.retrieve(query, SOURCE_TYPE_JOB, null,
-                        contextJobIds, jobTopK, topN)
-                : knowledgeRetrievalService.retrieve(query, SOURCE_TYPE_JOB, criteria, jobTopK, topN);
+        // 列清单类提问（「有哪些岗位」）需要看到更全的候选，否则只能列出 4 条
+        int answerTopN = isListingQuestion(question) ? Math.max(topN, jobListTopN) : topN;
+
+        List<ChunkHit> hits;
+        int totalMatched;
+        if (bounded) {
+            hits = knowledgeRetrievalService.retrieve(query, SOURCE_TYPE_JOB, null,
+                    contextJobIds, jobTopK, answerTopN);
+            totalMatched = hits.size();
+        } else {
+            KnowledgeRetrievalService.Retrieval retrieval = knowledgeRetrievalService.retrieveDetailed(
+                    query, SOURCE_TYPE_JOB, criteria, null, jobTopK, answerTopN);
+            hits = retrieval.hits();
+            totalMatched = retrieval.total();
+        }
         JobAnswerMode mode = JobAnswerMode.EXACT;
 
         // 上下文里的岗位可能已下架/被删：退回正常检索，别让追问直接失答
         if (hits.isEmpty() && bounded) {
             log.info("[assistant] scope=job 上下文岗位无命中，退回全库检索 ctx={}", contextJobIds);
-            hits = knowledgeRetrievalService.retrieve(
-                    query, SOURCE_TYPE_JOB, criteria, jobTopK, topN);
+            KnowledgeRetrievalService.Retrieval retrieval = knowledgeRetrievalService.retrieveDetailed(
+                    query, SOURCE_TYPE_JOB, criteria, null, jobTopK, answerTopN);
+            hits = retrieval.hits();
+            totalMatched = retrieval.total();
             bounded = false;
         }
 
         // 条件太严导致空集：摘掉硬条件再取一次，用来说明「没有完全符合的，但库里有这些」。
         // 原来这种情况直接拒答，等于把「条件不符」和「没有岗位」混成一件事。
         if (hits.isEmpty() && criteria.hasAny()) {
-            hits = knowledgeRetrievalService.retrieve(query, SOURCE_TYPE_JOB, null, jobTopK, topN);
+            KnowledgeRetrievalService.Retrieval retrieval = knowledgeRetrievalService.retrieveDetailed(
+                    query, SOURCE_TYPE_JOB, null, null, jobTopK, answerTopN);
+            hits = retrieval.hits();
+            totalMatched = retrieval.total();
             mode = JobAnswerMode.NO_EXACT_MATCH;
         }
         if (hits.isEmpty()) {
             log.info("[assistant] scope=job 库里无任何岗位记录 条件={}", criteria);
-            return new Session(List.of(), Flux.just(JOB_EMPTY_ANSWER), true, 0, 0d, chatModel);
+            return new Session(List.of(), Flux.just(JOB_EMPTY_ANSWER), true, 0, 0d, chatModel,
+                    AssistantChatDTO.SCOPE_JOB);
         }
 
         double topScore = rawTopScore(hits.get(0));
@@ -243,6 +316,22 @@ public class AssistantServiceImpl implements AssistantService {
         // 阈值从「闸门」降级成「语气」——它衡量的是像不像，不是该不该答。
         if (!criteria.hasAny() && shouldReject(hits)) {
             mode = JobAnswerMode.LOW_CONFIDENCE;
+        }
+
+        // 「深圳有哪些岗位」这类枚举型提问，命中的就是完整候选集，答案本身是一张清单。
+        // 这里**不交给模型**：7B 模型转述十几条记录时会漏条，甚至断言「广东只有深圳」——
+        // 用户报过两次。按记录拼装是确定性的，还能把城市分布一起说清楚。
+        // 只有「候选集是完整的」时候才这么做——没有硬条件时召回本来就只是一部分，拼装会撒谎。
+        if (mode == JobAnswerMode.EXACT && !bounded && criteria.hasAny() && isListingQuestion(question)) {
+            hits = groupByCity(hits);
+            List<CitationVO> listCitations = new ArrayList<>(hits.size());
+            for (ChunkHit hit : hits) {
+                listCitations.add(toCitation(hit));
+            }
+            String text = buildJobListAnswer(hits, criteria, totalMatched);
+            log.info("[assistant] 列清单按记录拼装 {} 条（候选 {} 条）", listCitations.size(), totalMatched);
+            return new Session(listCitations, Flux.just(text), false, hits.size(), topScore, chatModel,
+                    AssistantChatDTO.SCOPE_JOB);
         }
 
         List<CitationVO> citations = new ArrayList<>(hits.size());
@@ -254,7 +343,7 @@ public class AssistantServiceImpl implements AssistantService {
 
         ChatClient.ChatClientRequestSpec spec = chatClientBuilder.build()
                 .prompt()
-                .system(buildJobPrompt(hits, mode, criteria, followUp));
+                .system(buildJobPrompt(hits, mode, criteria, followUp, totalMatched, isListingQuestion(question)));
 
         List<Message> history = toMessages(dto.getHistory(), true);
         if (!history.isEmpty()) {
@@ -263,7 +352,8 @@ public class AssistantServiceImpl implements AssistantService {
         spec.user(question);
 
         Flux<String> answer = spec.stream().content().timeout(Duration.ofSeconds(90));
-        return new Session(citations, answer, false, hits.size(), topScore, chatModel);
+        return new Session(citations, answer, false, hits.size(), topScore, chatModel,
+                AssistantChatDTO.SCOPE_JOB);
     }
 
     /**
@@ -298,6 +388,140 @@ public class AssistantServiceImpl implements AssistantService {
     }
 
     /**
+     * 按城市分组重排命中：同一城市的记录放在一起，城市之间按条数从多到少。
+     *
+     * <p>清单要能一眼看出「广州 5 条、深圳 8 条」，交错排列会让用户以为只有眼前这几个城市。
+     *
+     * @param hits 命中（已按相关度排序）
+     * @return 分组后的新列表
+     */
+    List<ChunkHit> groupByCity(List<ChunkHit> hits) {
+        Map<String, List<ChunkHit>> byCity = new LinkedHashMap<>();
+        for (ChunkHit hit : hits) {
+            byCity.computeIfAbsent(cityOf(hit), k -> new ArrayList<>()).add(hit);
+        }
+        List<String> order = new ArrayList<>(byCity.keySet());
+        order.sort((a, b) -> {
+            int bySize = Integer.compare(byCity.get(b).size(), byCity.get(a).size());
+            return bySize != 0 ? bySize : a.compareTo(b);
+        });
+        List<ChunkHit> grouped = new ArrayList<>(hits.size());
+        for (String city : order) {
+            grouped.addAll(byCity.get(city));
+        }
+        return grouped;
+    }
+
+    /**
+     * 把命中记录拼成一份完整清单。
+     *
+     * <p>这不是「绕过 AI」：用户问「有哪些」，答案就是这批记录本身，
+     * 让模型转述一遍只会增加漏条与编造的空间。引用的编号与 {@code hits} 顺序一一对应，
+     * 前端照常能点开来源。
+     *
+     * <p>包级可见：纯函数，单测直接验证「一条不漏、编号连续、城市分组正确」。
+     *
+     * @param hits         命中（已按城市分组）
+     * @param criteria     硬条件，用于还原用户的说法
+     * @param totalMatched 符合条件的总数（可能大于 hits 的条数）
+     * @return 回答正文
+     */
+    String buildJobListAnswer(List<ChunkHit> hits, JobCriteria criteria, int totalMatched) {
+        Map<String, Integer> cityCounts = new LinkedHashMap<>();
+        for (ChunkHit hit : hits) {
+            cityCounts.merge(cityOf(hit), 1, Integer::sum);
+        }
+
+        StringBuilder sb = new StringBuilder(512);
+        sb.append(scopeText(criteria)).append("目前在架的岗位共 ").append(totalMatched).append(" 条");
+        if (cityCounts.size() > 1) {
+            List<String> parts = new ArrayList<>(cityCounts.size());
+            cityCounts.forEach((city, count) -> parts.add(city + " " + count + " 条"));
+            sb.append("（").append(String.join(" · ", parts)).append("）");
+        }
+        sb.append("：\n\n");
+
+        // 只命中一个城市、且用户就问的那个城市时，标题已经说了「深圳…」，
+        // 再来一行「**深圳**」是废话；跨城市或没限定城市时才需要分组标题。
+        boolean showCityHeader = cityCounts.size() > 1 || "全部城市".equals(scopeText(criteria));
+        String lastCity = null;
+        for (int i = 0; i < hits.size(); i++) {
+            ChunkHit hit = hits.get(i);
+            String city = cityOf(hit);
+            if (showCityHeader && !city.equals(lastCity)) {
+                if (lastCity != null) {
+                    sb.append('\n');
+                }
+                sb.append("**").append(city).append("**\n");
+                lastCity = city;
+            }
+            sb.append("- ").append(hit.getTitle());
+            if (hit.getSalary() != null && !hit.getSalary().isBlank()) {
+                sb.append(" · ").append(hit.getSalary());
+            }
+            sb.append(" [").append(i + 1).append("]\n");
+        }
+
+        if (totalMatched > hits.size()) {
+            sb.append("\n另有 ").append(totalMatched - hits.size())
+                    .append(" 条没有展开，可以加一个方向或薪资条件再问我。\n");
+        } else {
+            sb.append("\n以上是全部 ").append(hits.size()).append(" 条。\n");
+        }
+        sb.append("想看某一条的具体要求，接着问「它的学历要求」或「它的岗位职责」就行。");
+        return sb.toString();
+    }
+
+    /** 条件里用户说的地区/城市；没说时用「全部城市」 */
+    private String scopeText(JobCriteria criteria) {
+        if (criteria.getCity() != null && !criteria.getCity().isBlank()) {
+            return criteria.getCity();
+        }
+        return "全部城市";
+    }
+
+    /** 城市缺失时统一落到「城市未填」，避免分组里出现 null 键 */
+    private String cityOf(ChunkHit hit) {
+        return hit.getCity() == null || hit.getCity().isBlank() ? "城市未填" : hit.getCity();
+    }
+
+    /**
+     * 这句话有没有明确指代。
+     *
+     * @param question 提问
+     * @return true 表示在说「它 / 这个 / 这家」
+     */
+    private boolean hasReferent(String question) {
+        if (question == null) {
+            return false;
+        }
+        return REFERENT_TOKENS.stream().anyMatch(question::contains);
+    }
+
+    /**
+     * 是不是在让系统「列清单」。
+     *
+     * <p>这类问题需要看到更全的候选：只给 4 条，回答就只说 4 个，
+     * 用户会以为库里只有 4 个。
+     *
+     * @param question 提问
+     * @return true 表示在问有哪些
+     */
+    boolean isListingQuestion(String question) {
+        if (question == null) {
+            return false;
+        }
+        if (LISTING_WORDS.stream().anyMatch(question::contains)) {
+            return true;
+        }
+        // 「广东的岗位」「广东岗位」这种省略问法，其实也是在要清单。
+        // 但只要句子里在问某个具体属性（要求/薪资/职责/最高…），
+        // 就说明用户要的是分析而不是枚举，交回模型。
+        boolean mentionsJob = question.contains("岗位") || question.contains("职位");
+        return mentionsJob && ANALYSIS_WORDS.stream().noneMatch(question::contains);
+    }
+
+    /**
      * 问题里是否出现岗位相关的词。
      *
      * @param question 提问
@@ -318,7 +542,9 @@ public class AssistantServiceImpl implements AssistantService {
      */
     private static String describeCriteria(JobCriteria criteria) {
         List<String> parts = new ArrayList<>();
-        if (criteria.getCity() != null && !criteria.getCity().isBlank()) {
+        if (!criteria.getCities().isEmpty()) {
+            parts.add("城市=" + String.join("/", criteria.getCities()));
+        } else if (criteria.getCity() != null && !criteria.getCity().isBlank()) {
             parts.add("城市=" + criteria.getCity());
         }
         if (!criteria.getCategories().isEmpty()) {
@@ -343,8 +569,8 @@ public class AssistantServiceImpl implements AssistantService {
      * @param hits 命中的岗位块
      * @return system prompt
      */
-    private String buildJobPrompt(List<ChunkHit> hits, JobAnswerMode mode,
-                                  JobCriteria criteria, boolean followUp) {
+    private String buildJobPrompt(List<ChunkHit> hits, JobAnswerMode mode, JobCriteria criteria,
+                                  boolean followUp, int totalMatched, boolean listing) {
         StringBuilder sb = new StringBuilder(1024);
         sb.append("你是「渡口 Ferry」的岗位顾问。你可以像正常的对话助手一样和用户来回讨论，")
                 .append("但事实只能来自下面提供的岗位记录：不能用记录以外的信息，也不能用行业常识补全。\n\n")
@@ -354,13 +580,21 @@ public class AssistantServiceImpl implements AssistantService {
                 .append("3. 记录里没有的字段（薪资、城市、学历、经验、公积金、团队规模、加班情况等），")
                 .append("不要猜，直接说「这条记录里没有写」。也不许用「通常」「一般来说」「这类岗位一般」")
                 .append("「行业惯例」这类说法补全——换个马甲一样是猜。\n")
-                .append("4. 可以做判断和建议（比如哪条更适合应届生），但要说明依据是记录里的哪几个字段。\n")
-                .append("5. 用中文，控制在 300 字以内。\n\n")
+                // 用户报过：「广东省内有哪些岗位」时模型把成都算进了广东。
+                // 省份归属是模型的常识，不是库里的字段，必须禁止它自己推断。
+                .append("4. 城市与省份归属只能照抄记录里的「城市」字段。不要根据常识判断某个城市属于哪个省，")
+                .append("也不要把记录之外的城市说成在用户问的范围内；记录里没有用户要的地区，就直说没检索到。\n")
+                .append("5. 可以做判断和建议（比如哪条更适合应届生），但要说明依据是记录里的哪几个字段。\n")
+                // 用户报过：追问时只看到 1 条记录，模型就说「深圳只有这一个岗位」。
+                .append("6. 你只看到本次检索到的记录，不要说「库里只有」「没有别的岗位」这类结论；")
+                .append("要描述范围时，说「我检索到的记录里」。\n")
+                .append("7. 用中文。普通问答控制在 300 字以内；列清单时可以更长，但一条记录只占一行，")
+                .append("不要每条都展开描述。\n\n")
                 .append("对话规则：\n")
                 .append(followUp
-                        ? "6. 用户在追问。接着上文回答，不要要求他重复已经说过的条件。\n"
-                        : "6. 这是新问题，可以正常展开。\n")
-                .append("7. 指代不明时（比如「它」可能指多条岗位），先问清是哪一条，不要自己挑一个。\n\n");
+                        ? "8. 用户在追问。接着上文回答，不要要求他重复已经说过的条件。\n"
+                        : "8. 这是新问题，可以正常展开。\n")
+                .append("9. 指代不明时（比如「它」可能指多条岗位），先问清是哪一条，不要自己挑一个。\n\n");
 
         if (mode == JobAnswerMode.NO_EXACT_MATCH) {
             sb.append("本轮没有完全符合用户条件的记录（用户条件：")
@@ -369,8 +603,26 @@ public class AssistantServiceImpl implements AssistantService {
                     .append("的岗位」，再列出下面最接近的记录，并逐条说明差在哪个条件上。")
                     .append("不要把不符合的说成符合。\n\n");
         } else if (mode == JobAnswerMode.LOW_CONFIDENCE) {
-            sb.append("下面这些记录与问题的相关度不高。请先声明「库里没有特别对口的」，")
+            sb.append("下面这些记录与问题的相关度不高。请先声明「我检索到的记录里没有特别对口的」，")
                     .append("再基于记录回答确实能回答的部分；不要为了凑答案把不相关的说成相关。\n\n");
+        }
+
+        // 命中总数与给出条数不一致时必须说清楚，否则用户会以为只有这几条
+        if (listing) {
+            sb.append("本次检索到 ").append(totalMatched).append(" 条符合条件的岗位，下面给出 ")
+                    .append(hits.size()).append(" 条记录。\n")
+                    .append("请把下面这 ").append(hits.size()).append(" 条**全部**逐条列出")
+                    .append("（岗位名 + 公司 + 城市 + 薪资，一条一行），不要只列前几条；列清单不受 300 字限制。");
+            if (totalMatched > hits.size()) {
+                sb.append("最后补一句「还有 ").append(totalMatched - hits.size())
+                        .append(" 条未展开，可到职位页按条件筛选」。\n\n");
+            } else {
+                sb.append("\n\n");
+            }
+        } else if (totalMatched > hits.size()) {
+            sb.append("本次共检索到 ").append(totalMatched)
+                    .append(" 条符合条件的在架岗位，下面列出最相关的 ").append(hits.size()).append(" 条。")
+                    .append("请在回答里说明还有更多，并建议用户到职位页按城市/方向筛选。\n\n");
         }
 
         sb.append("岗位记录：\n");

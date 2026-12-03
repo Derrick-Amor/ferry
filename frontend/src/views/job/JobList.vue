@@ -38,7 +38,7 @@ function setCategory(v) { q.jobCategory = v; q.page = 1; load() }
     <Pagination :total="data.total" :page="q.page" :size="q.size" @change="change" />
 
     <!-- 职位页的浮标走岗位咨询：只按系统里在架的职位记录回答 -->
-    <AssistantDock scope="job" />
+    <AssistantDock scope="auto" />
   </div>
 </template>
 

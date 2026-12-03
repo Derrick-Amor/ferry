@@ -8,6 +8,7 @@ import seb.vo.LoginVO;
 import seb.vo.UserVO;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import jakarta.annotation.Resource;
 import seb.dto.*;
@@ -47,6 +48,22 @@ public class UserController {
     public Result<Void> updateInfo(@Validated @RequestBody UpdateUserInfoDTO dto) {
         userService.updateInfo(UserContext.getUserId(), dto);
         return Result.ok();
+    }
+
+    /**
+     * 上传头像。
+     *
+     * <p>单独一个接口而不是塞进 {@code PUT /info}：JSON 与 multipart 不能混在同一个请求里，
+     * 而且图片上传要比改昵称慢得多，拆开后前端可以先传图、拿到地址再回显，
+     * 不必等整个表单一起提交。
+     *
+     * @param file 图片文件
+     * @return 头像可访问地址
+     */
+    @PostMapping("/avatar")
+    public Result<Map<String, String>> uploadAvatar(@RequestParam("file") MultipartFile file) {
+        String url = userService.uploadAvatar(UserContext.getUserId(), file);
+        return Result.ok(Map.of("url", url));
     }
 
     /**

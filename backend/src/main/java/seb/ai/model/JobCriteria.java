@@ -19,11 +19,26 @@ import java.util.Set;
  * 先用硬条件把候选集缩小到真正符合的记录，再让向量与重排决定先讲哪一条。
  * 条件命中却一条记录都没有时，就是「没有符合条件的岗位」，
  * 这比让模型对着不相关的岗位强行解释要诚实得多。
+ *
+ * <p><b>为什么城市是集合而不是一个字符串。</b> 用户会说「广东省内」，
+ * 也会说「广州和深圳都看看」。省份不是 {@code job.city} 里的取值，
+ * 必须先展开成一组城市才能下推到 SQL；只留一个城市字段时，
+ * 「广东省内有哪些岗位」等于没有任何条件，检索会把成都的岗位也端上来，
+ * 模型再自己判断「成都在广东」——那是它编的，不是库里写的。
  */
 @Data
 public class JobCriteria {
 
-    /** 城市，如「杭州」；为空表示不限 */
+    /** 城市或地区展开后的城市集合；为空表示不限 */
+    private Set<String> cities = new LinkedHashSet<>();
+
+    /**
+     * 用户原话里出现的城市/地区名，仅用于展示。
+     *
+     * <p>例如用户问「广东省」，这里放「广东省」，{@link #cities} 放
+     * 广东下辖且库里真有岗位的城市。展示要还原用户的说法，
+     * 过滤要用展开后的城市集合，两者不能混。
+     */
     private String city;
 
     /** 岗位方向集合，如「后端开发」；为空表示不限 */
@@ -41,14 +56,27 @@ public class JobCriteria {
      * @return true 表示这是一次「带条件筛选」的提问
      */
     public boolean hasAny() {
-        return (city != null && !city.isBlank())
+        return !cities.isEmpty()
+                || (city != null && !city.isBlank())
                 || !categories.isEmpty()
                 || (experience != null && !experience.isBlank())
                 || internOnly;
     }
 
     /**
+     * 是否限定了城市/地区。
+     *
+     * @return true 表示有地点条件
+     */
+    public boolean hasCityCondition() {
+        return !cities.isEmpty() || (city != null && !city.isBlank());
+    }
+
+    /**
      * 判断一条职位是否满足全部已解析的条件。
+     *
+     * <p>城市优先用展开后的集合；测试或老调用方只填了 {@link #city} 时，
+     * 退回单值精确比较，行为与改造前一致。
      *
      * @param job 职位
      * @return true 表示符合
@@ -57,7 +85,11 @@ public class JobCriteria {
         if (job == null) {
             return false;
         }
-        if (city != null && !city.isBlank() && !city.equals(job.getCity())) {
+        if (!cities.isEmpty()) {
+            if (job.getCity() == null || !cities.contains(job.getCity().trim())) {
+                return false;
+            }
+        } else if (city != null && !city.isBlank() && !city.equals(job.getCity())) {
             return false;
         }
         if (!categories.isEmpty()) {
@@ -85,12 +117,20 @@ public class JobCriteria {
     /**
      * 便于日志与调试的可读形式。
      *
-     * @return 形如「city=杭州, categories=[后端开发], experience=应届」
+     * @return 形如「city=广东省(深圳/广州), categories=[后端开发], experience=应届」
      */
     @Override
     public String toString() {
+        String cityText;
+        if (cities.isEmpty()) {
+            cityText = city == null ? "-" : city;
+        } else if (city != null && !city.isBlank() && !cities.contains(city)) {
+            cityText = city + "(" + String.join("/", cities) + ")";
+        } else {
+            cityText = String.join("/", cities);
+        }
         return String.format(Locale.ROOT, "city=%s, categories=%s, experience=%s, internOnly=%s",
-                city == null ? "-" : city,
+                cityText,
                 categories.isEmpty() ? "-" : categories,
                 experience == null ? "-" : experience,
                 internOnly);

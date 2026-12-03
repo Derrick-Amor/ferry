@@ -112,6 +112,13 @@ public class CourseServiceImpl extends ServiceImpl<CourseMapper, Course> impleme
         vo.setCourse(CourseVO.of(course));
         vo.setChapters(chapters.stream().map(ChapterVO::of).toList());
         vo.setPurchased(canStudy(UserContext.getUserId(), course));
+        // 收藏按钮要能显示当前状态：只给「收藏」两个字，用户点完不知道是收进去了还是取消了
+        Long userId = UserContext.getUserId();
+        Long collectedCount = userId == null ? null : courseCollectMapper.selectCount(
+                new LambdaQueryWrapper<CourseCollect>()
+                        .eq(CourseCollect::getUserId, userId)
+                        .eq(CourseCollect::getCourseId, id));
+        vo.setCollected(collectedCount != null && collectedCount > 0);
         return vo;
     }
 
@@ -129,6 +136,26 @@ public class CourseServiceImpl extends ServiceImpl<CourseMapper, Course> impleme
             c.setCourseId(courseId);
             courseCollectMapper.insert(c);
         }
+    }
+
+    @Override
+    public List<CourseVO> myCollections(Long userId) {
+        List<CourseCollect> collects = courseCollectMapper.selectList(
+                new LambdaQueryWrapper<CourseCollect>()
+                        .eq(CourseCollect::getUserId, userId)
+                        .orderByDesc(CourseCollect::getCreateTime));
+        if (collects == null || collects.isEmpty()) return new ArrayList<>();
+        // listByIds 出来的是主键序，收藏页要的是「最近收藏在前」，按收藏顺序重排
+        List<Long> courseIds = collects.stream().map(CourseCollect::getCourseId).toList();
+        Map<Long, CourseVO> byId = this.listByIds(courseIds).stream()
+                .map(CourseVO::of)
+                .collect(Collectors.toMap(CourseVO::getId, v -> v));
+        List<CourseVO> result = new ArrayList<>();
+        for (Long id : courseIds) {
+            CourseVO vo = byId.get(id);
+            if (vo != null) result.add(vo);
+        }
+        return result;
     }
 
     @Override

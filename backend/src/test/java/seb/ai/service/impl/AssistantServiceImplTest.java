@@ -8,6 +8,8 @@ import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.test.util.ReflectionTestUtils;
 import seb.ai.dto.AssistantChatDTO;
+import seb.ai.model.ChunkHit;
+import seb.ai.model.JobCriteria;
 
 import java.util.List;
 
@@ -136,6 +138,80 @@ class AssistantServiceImplTest {
         List<Message> messages = service.toMessages(List.of(turn(null, "没写角色")), false);
 
         assertThat(messages.get(0)).isInstanceOf(UserMessage.class);
+    }
+
+    @Test
+    @DisplayName("「广东的岗位」算清单，「岗位要求是什么」不算")
+    void listingDetection() {
+        assertThat(service.isListingQuestion("广东有哪些岗位")).isTrue();
+        assertThat(service.isListingQuestion("广东的岗位")).isTrue();
+        assertThat(service.isListingQuestion("深圳职位")).isTrue();
+        assertThat(service.isListingQuestion("深圳的算法岗位要求是什么")).as("要的是解析，不是枚举").isFalse();
+        assertThat(service.isListingQuestion("深圳薪资最高的岗位")).isFalse();
+        assertThat(service.isListingQuestion("这个岗位适合应届生吗")).isFalse();
+        assertThat(service.isListingQuestion("Java 的多态怎么理解")).isFalse();
+    }
+
+    // ------------------------------------------------------ 列清单（确定性拼装）
+
+    @Test
+    @DisplayName("列清单把每一条都写出来，并按城市分组、编号连续")
+    void listAnswerCoversEveryRecord() {
+        List<ChunkHit> hits = List.of(
+                jobHit("智联 · 前端架构师", "深圳", "30000-45000 元/月"),
+                jobHit("智联 · RAG 应用工程师", "深圳", "22000-38000 元/月"),
+                jobHit("南方数智 · Go 后端开发工程师", "广州", "20000-32000 元/月"));
+
+        String text = service.buildJobListAnswer(service.groupByCity(hits), criteria("广东"), 3);
+
+        assertThat(text).contains("广东目前在架的岗位共 3 条");
+        assertThat(text).contains("深圳 2 条 · 广州 1 条");
+        assertThat(text).contains("[1]").contains("[2]").contains("[3]");
+        assertThat(text).contains("智联 · 前端架构师").contains("智联 · RAG 应用工程师")
+                .contains("南方数智 · Go 后端开发工程师");
+        assertThat(text).as("条数给全了就不能说「还有更多」").contains("以上是全部 3 条");
+        assertThat(text.indexOf("**深圳**")).as("条数多的城市排前面").isLessThan(text.indexOf("**广州**"));
+    }
+
+    @Test
+    @DisplayName("候选多于展开条数时说明还有多少，不假装列全")
+    void listAnswerStatesRemainingWhenTruncated() {
+        List<ChunkHit> hits = List.of(
+                jobHit("智联 · 前端架构师", "深圳", "30000-45000 元/月"),
+                jobHit("南方数智 · Go 后端开发工程师", "广州", "20000-32000 元/月"));
+
+        String text = service.buildJobListAnswer(hits, criteria("广东"), 13);
+
+        assertThat(text).contains("共 13 条");
+        assertThat(text).contains("另有 11 条没有展开");
+        assertThat(text).doesNotContain("以上是全部");
+    }
+
+    @Test
+    @DisplayName("城市缺失不产生 null 分组")
+    void listAnswerHandlesMissingCity() {
+        ChunkHit hit = jobHit("某公司 · 某岗位", null, null);
+        String text = service.buildJobListAnswer(List.of(hit), new JobCriteria(), 1);
+
+        assertThat(text).contains("城市未填").contains("全部城市目前在架的岗位共 1 条");
+        assertThat(text).doesNotContain("null");
+    }
+
+    private static JobCriteria criteria(String city) {
+        JobCriteria criteria = new JobCriteria();
+        criteria.setCity(city);
+        criteria.getCities().add("深圳");
+        criteria.getCities().add("广州");
+        return criteria;
+    }
+
+    private static ChunkHit jobHit(String title, String city, String salary) {
+        ChunkHit hit = new ChunkHit();
+        hit.setTitle(title);
+        hit.setCity(city);
+        hit.setSalary(salary);
+        hit.setJobId(1L);
+        return hit;
     }
 
     private void budget(int chars) {

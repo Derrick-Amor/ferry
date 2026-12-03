@@ -11,11 +11,14 @@ import java.util.List;
 /**
  * 助教提问请求。
  *
- * <p>两种 scope 走的是两条完全不同的链路：
+ * <p>底层的两条链路：
  * <ul>
  *   <li>{@link #SCOPE_TUTOR} 学习答疑：生成式，不检索、不引用、不拒答；</li>
  *   <li>{@link #SCOPE_JOB} 岗位咨询：RAG，只依据系统里的职位记录，查不到就拒答。</li>
  * </ul>
+ *
+ * <p>{@link #SCOPE_AUTO} 是默认值：用户只有一个提问框，由服务端按问题内容决定走哪条链路。
+ * 判定规则见 {@code QuestionRouter}，实际使用的 scope 会在 SSE 的 {@code citations} 事件里回传。
  *
  * <p>多轮上下文由前端携带、后端不落库：{@code history} 只包含最近几轮，
  * 服务端既不做会话管理，也不回写数据库。
@@ -25,16 +28,18 @@ public class AssistantChatDTO {
 
     public static final String SCOPE_TUTOR = "tutor";
     public static final String SCOPE_JOB = "job";
+    /** 自动：按问题内容判定，前端不再让用户选。 */
+    public static final String SCOPE_AUTO = "auto";
 
     /** 问题 */
     @NotBlank(message = "问题不能为空")
     private String question;
 
     /**
-     * 问答类型：tutor 学习答疑 / job 岗位咨询。
-     * 缺省按 tutor 处理——宁可给一个可能不严谨的讲解，也不要莫名其妙拒答。
+     * 问答类型：tutor 学习答疑 / job 岗位咨询 / auto 自动判定。
+     * 缺省按 auto 处理——用户只有一个提问框，不该逼他先选「我要问哪一类」。
      */
-    @Pattern(regexp = "tutor|job", message = "scope 只能是 tutor 或 job")
+    @Pattern(regexp = "tutor|job|auto", message = "scope 只能是 tutor、job 或 auto")
     private String scope;
 
     /**

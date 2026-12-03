@@ -5,24 +5,15 @@ import { detail } from '@/api/course'
 import AssistantChat from '@/components/AssistantChat.vue'
 
 const route = useRoute()
+const chat = ref(null)
+const hasMessages = ref(false)
 
-// 两种模式：tutor 学习答疑（纯生成）/ job 岗位咨询（只按在架职位记录回答）
-const mode = ref('tutor')
-const isJob = computed(() => mode.value === 'job')
-
-// 从课程学习页跳进来时带 ?courseId=。后端不再按课程检索，这一条现在退化成
-// 「用户正在学这门课」的背景提示——保留入口，但语义从检索范围变成提示。
+// 从课程学习页跳进来时带 ?courseId=。后端不按课程检索，这一条只作为
+// 「用户正在学这门课」的背景提示，帮模型挑重点，不改变回答范围。
 const courseId = ref(Number(route.query.courseId) || null)
 const courseName = ref('')
 
-// 岗位模式跟课程没关系：背景只在答疑里用得上
-const chatContext = computed(() => (isJob.value ? '' : courseName.value))
-
-const eyebrow = computed(() => (isJob.value ? '岗位顾问' : '学习助教'))
-
-const subtitle = computed(() => (isJob.value
-  ? '只按系统里在架的职位记录回答。记录里没有的，它会直说没有，不替你猜。'
-  : '想到什么问什么。概念、写法、面试怎么答都行，不用先在课程资料里找到出处。'))
+const context = computed(() => courseName.value)
 
 onMounted(async () => {
   if (!courseId.value) return
@@ -34,45 +25,127 @@ onMounted(async () => {
     courseId.value = null
   }
 })
+
+function dropContext() {
+  courseId.value = null
+  courseName.value = ''
+}
 </script>
 
 <template>
-  <div class="container page">
-    <header class="head">
-      <div class="head-main">
-        <p class="eyebrow">{{ eyebrow }}</p>
-        <h1 class="font-display title">问渡口</h1>
-        <p class="sub">{{ subtitle }}</p>
-      </div>
-      <div class="head-side">
-        <div class="chips">
-          <button class="chip" :class="{ active: !isJob }" @click="mode = 'tutor'">答疑</button>
-          <button class="chip" :class="{ active: isJob }" @click="mode = 'job'">问岗位</button>
-        </div>
-        <router-link v-if="courseId" to="/assistant" class="btn btn-ghost btn-sm">不限定课程</router-link>
+  <div class="container ask">
+    <header class="bar">
+      <p class="brand">
+        问渡口<span class="brand-dot">·</span><span class="brand-en">FERRY</span>
+      </p>
+      <div class="bar-side">
+        <span v-if="courseName" class="ctx" :title="courseName">
+          {{ courseName }}
+          <button class="ctx-x" aria-label="取消课程背景" @click="dropContext">×</button>
+        </span>
+        <button v-if="hasMessages" class="new" @click="chat?.clear()">新对话</button>
       </div>
     </header>
 
-    <!-- key 跟着模式走：切模式就重建组件，旧的引用不会跟新的混在一起 -->
-    <div class="panel shell">
-      <AssistantChat :key="mode" :scope="mode" :context="chatContext" />
+    <!-- 只有一个提问入口：问学习内容还是问岗位，交给服务端判断 -->
+    <div class="stage">
+      <AssistantChat
+        ref="chat"
+        scope="auto"
+        :context="context"
+        @has-messages="hasMessages = $event"
+      />
     </div>
   </div>
 </template>
 
 <style scoped>
-.head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 18px; }
-.head-main { min-width: 0; }
-.head-side { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
-.eyebrow { color: var(--text-faint); font-size: 12px; letter-spacing: .18em; text-transform: uppercase; }
-.title { font-size: 2rem; line-height: 1.25; margin: 4px 0 6px; }
-.sub { color: var(--text-dim); font-size: 14px; max-width: 62ch; }
+.ask {
+  display: flex;
+  flex-direction: column;
+  /* 顶部只有一条固定导航（约 66px），减去它让输入框正好落在视口底部 */
+  height: calc(100vh - 78px);
+  min-height: 520px;
+  padding-top: 10px;
+}
 
-.shell { padding: 18px 20px; height: calc(100vh - 250px); min-height: 520px; display: flex; }
-.shell > * { flex: 1; min-height: 0; }
+.bar {
+  /* 与对话列同宽、居中：太宽的输入框会让一行字跑得很长，读起来累 */
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-shrink: 0;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--fern);
+}
+.brand {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: .01em;
+}
+.brand-dot { color: var(--firefly); }
+.brand-en { font-family: inherit; font-size: 10.5px; letter-spacing: .2em; color: var(--text-faint); }
+
+.bar-side { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ctx {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 22em;
+  padding: 3px 8px 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .65);
+  border: 1px solid var(--fern);
+  color: var(--text-dim);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ctx-x {
+  border: none;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ctx-x:hover { color: var(--text); }
+.new {
+  padding: 5px 12px;
+  border: 1px solid var(--fern);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: color .15s, border-color .15s;
+}
+.new:hover { color: var(--text); border-color: var(--text-faint); }
+
+.stage {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  padding-top: 4px;
+}
+.stage > * { flex: 1; min-height: 0; }
 
 @media (max-width: 760px) {
-  .head { flex-direction: column; align-items: flex-start; }
-  .shell { height: calc(100vh - 210px); padding: 14px; }
+  .ask { height: calc(100vh - 66px); min-height: 480px; }
+  .brand-en { display: none; }
+  .ctx { max-width: 12em; }
 }
 </style>
