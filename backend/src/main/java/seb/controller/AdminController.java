@@ -2,9 +2,6 @@ package seb.controller;
 
 import seb.common.PageResult;
 import seb.common.Result;
-import seb.entity.Course;
-import seb.entity.Job;
-import seb.entity.Orders;
 import seb.vo.OrderDetailVO;
 import seb.vo.CourseVO;
 import seb.vo.JobVO;
@@ -14,8 +11,6 @@ import seb.vo.UserVO;
 import org.springframework.web.bind.annotation.*;
 
 import jakarta.annotation.Resource;
-
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/admin")

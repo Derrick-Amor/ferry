@@ -1,5 +1,7 @@
 package seb.common;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -12,6 +14,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import seb.auth.UserContext;
 
 /**
  * 全局异常处理：业务错误一律 HTTP 200 + body.code（项目既有约定，196 条 pytest 与前端拦截器都只认 body.code）。
@@ -26,6 +29,8 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
     private static ResponseEntity<Result<Void>> json(Result<Void> body) {
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_JSON)
@@ -34,7 +39,15 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<Result<Void>> handleBusiness(BusinessException e) {
-        return json(Result.fail(e.getCode(), e.getMessage()));
+        // 兜底清理登录态。拦截器 preHandle 抛异常时 Spring 不会回调 afterCompletion
+        // （interceptorIndex 未推进，triggerAfterCompletion 从 -1 起循环），
+        // 而 preHandle 已经先 set 过 UserContext，不在这里清就会残留到同线程的下一个请求，
+        // 让匿名请求读到上一个用户的身份。JwtInterceptor 进门也清了一次，两处互为保险。
+        try {
+            return json(Result.fail(e.getCode(), e.getMessage()));
+        } finally {
+            UserContext.clear();
+        }
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -109,7 +122,15 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Result<Void>> handleOther(Exception e) {
-        e.printStackTrace();
-        return json(Result.fail(ResultCode.ERROR));
+        // 未捕获异常必须带堆栈进日志：这是线上唯一能还原现场的东西。
+        // 响应体仍只回通用文案（ResultCode.ERROR），不把堆栈或原始 message 泄露给前端。
+        log.error("[global] 未捕获异常", e);
+        // 同上：未捕获异常同样可能发生在 preHandle 之后或拦截器链中断时，
+        // 统一在这里收尾，避免登录态跨请求串号。
+        try {
+            return json(Result.fail(ResultCode.ERROR));
+        } finally {
+            UserContext.clear();
+        }
     }
 }

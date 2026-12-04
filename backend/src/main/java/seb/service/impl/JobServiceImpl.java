@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import seb.common.BusinessException;
 import seb.common.PageResult;
 import seb.common.cache.ListCache;
@@ -31,7 +32,6 @@ import jakarta.annotation.Resource;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -91,7 +91,15 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
         return vo;
     }
 
+    /**
+     * 收藏 / 取消收藏（切换式），同时维护 {@code job.collect_count}。
+     *
+     * <p>两个分支都是「先动 job_collect、再动 job.collect_count」，跨两张表，
+     * 所以必须在一个事务里：只删收藏不改计数会让卡片上的收藏数永久偏大，
+     * 只改计数不删收藏会让用户点第二次仍然显示已收藏。
+     */
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void collect(Long userId, Long jobId) {
         JobCollect exist = jobCollectMapper.selectOne(
                 new LambdaQueryWrapper<JobCollect>()
@@ -99,15 +107,19 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
                         .eq(JobCollect::getJobId, jobId));
         if (exist != null) {
             jobCollectMapper.deleteById(exist.getId());
+            // 数据库侧自减并兜住下溢，见 JobMapper#decreaseCollectCount
+            baseMapper.decreaseCollectCount(jobId);
         } else {
             JobCollect c = new JobCollect();
             c.setUserId(userId);
             c.setJobId(jobId);
             jobCollectMapper.insert(c);
+            baseMapper.increaseCollectCount(jobId);
         }
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void apply(Long userId, Long jobId, Long resumeId) {
         Job job = this.getById(jobId);
         if (job == null || job.getStatus() != 1) throw new BusinessException("职位不存在或已下架");
@@ -118,11 +130,12 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
         ja.setStatus(0);
         ja.setApplyTime(LocalDateTime.now());
         jobApplyMapper.insert(ja);
-        job.setApplyCount(job.getApplyCount() == null ? 1 : job.getApplyCount() + 1);
-        this.updateById(job);
+        // 数据库侧自增，不做「查出来 +1 再整行回写」：见 JobMapper#increaseApplyCount
+        baseMapper.increaseApplyCount(jobId);
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void applyList(Long userId, JobApplyDTO dto) {
         Job job = new Job();
         job.setJobName(dto.getJobName());
@@ -178,9 +191,9 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
         if (collects == null || collects.isEmpty()) return new ArrayList<>();
         // 保留「最近收藏在前」的顺序：listByIds 出来的是主键序，得按收藏顺序重排
         List<Long> jobIds = collects.stream().map(JobCollect::getJobId).toList();
-        java.util.Map<Long, JobVO> byId = this.listByIds(jobIds).stream()
+        Map<Long, JobVO> byId = this.listByIds(jobIds).stream()
                 .map(JobVO::of)
-                .collect(java.util.stream.Collectors.toMap(JobVO::getId, v -> v));
+                .collect(Collectors.toMap(JobVO::getId, v -> v));
         List<JobVO> result = new ArrayList<>();
         for (Long id : jobIds) {
             JobVO vo = byId.get(id);

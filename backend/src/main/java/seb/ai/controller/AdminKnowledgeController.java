@@ -12,7 +12,6 @@ import seb.ai.service.JobKnowledgeSyncService;
 import seb.ai.service.KnowledgeIndexService;
 import seb.ai.service.KnowledgeRebuildJob;
 import seb.common.Result;
-import seb.entity.KnowledgeChunk;
 import seb.entity.KnowledgeDoc;
 import seb.mapper.KnowledgeChunkMapper;
 import seb.mapper.KnowledgeDocMapper;

@@ -98,7 +98,7 @@ jobs:
       - name: 构建并启动依赖
         run: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build mysql redis backend
 
-      # 后端要等 Flyway 跑完 V1~V5、Spring 起来才有响应。
+      # 后端要等 Flyway 跑完 V1__ferry_schema、Spring 起来才有响应。
       # 直接轮询 /api/course/list：它同时依赖 MySQL（查表）与 Redis（列表缓存），
       # 两个都通了才会返回 200，比只看端口更接近「真的能用」。
       - name: 等待后端就绪

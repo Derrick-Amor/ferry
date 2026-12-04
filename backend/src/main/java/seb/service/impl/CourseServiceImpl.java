@@ -40,7 +40,6 @@ import jakarta.annotation.Resource;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -198,6 +197,22 @@ public class CourseServiceImpl extends ServiceImpl<CourseMapper, Course> impleme
                         .in(Course::getId, courseIds)
                         .eq(Course::getStatus, 1))
                 .stream().map(CourseVO::of).toList();
+    }
+
+    /**
+     * 我发布的课程：按 {@code teacher_id} 查，四种状态全返回。
+     *
+     * <p>刻意不筛 status：申请人的视角需要看到「待审核 / 已驳回」，
+     * 这两种状态在学员侧列表里是不展示的，但在这里必须可见，否则提交完就石沉大海。
+     */
+    @Override
+    public List<CourseVO> myPublished(Long userId) {
+        if (userId == null) return new ArrayList<>();
+        List<Course> courses = this.list(new LambdaQueryWrapper<Course>()
+                .eq(Course::getTeacherId, userId)
+                .orderByDesc(Course::getCreateTime));
+        if (courses == null || courses.isEmpty()) return new ArrayList<>();
+        return courses.stream().map(CourseVO::of).toList();
     }
 
     /**

@@ -25,10 +25,10 @@
 |---|---|
 | 后端 | Java 21、Spring Boot 3.3.4、Spring MVC 三层架构、MyBatis-Plus 3.5.8 |
 | 前端 | Vue 3.4（`<script setup>`）、Vite 5、Pinia、Vue Router 4、Axios |
-| 数据库 | MySQL 8.0，18 张表 / 26 个外键 / 35 个 CHECK 约束 / 71 个索引；结构由 Flyway 管理（V1 是压平基线） |
+| 数据库 | MySQL 8.0，18 张表、35 个 CHECK 约束；结构与种子数据全部由 Flyway 管理（单条基线 `V1__ferry_schema`，2026-12-05 由原 V1~V5 合并） |
 | 鉴权 | JWT + 后端拦截器 + 前端路由守卫，三角色 RBAC（学员 / 讲师·企业 / 管理员） |
 | 构建 | Maven（含 wrapper）、npm |
-| 测试 | JUnit 5、pytest 196 条接口用例（CI 每次推送都跑）、Selenium UI 自动化、JMeter 压测 |
+| 测试 | JUnit 5（79 条单测）、pytest（196 条接口用例，CI 每次推送都跑）、Selenium UI 自动化、自研压测脚本（`test/perf_tests/`，压测结论见 `docs/08`） |
 | 部署 | Docker Compose（4 容器：mysql / redis / backend / frontend） |
 | AI | Spring AI 1.0 + 硅基流动：bge-m3 向量、bge-reranker-v2-m3 重排、Qwen2.5-7B 生成 |
 
@@ -43,9 +43,13 @@
 
 ### 1. 建库
 
-数据库结构由 **Flyway** 管理（`backend/src/main/resources/db/migration/V1~V3`），
-建表与种子数据都在后端启动时按版本顺序执行。**不要再手工导入 SQL**——
+数据库结构由 **Flyway** 管理（`backend/src/main/resources/db/migration/V1__ferry_schema.sql`），
+建表与种子数据都在后端启动时执行。**不要再手工导入 SQL**——
 原来 README 里那两条 `mysql < schema.sql` 已经随着迁移改造删掉了。
+
+> 2026-12-05 起迁移链只有 **一条基线** `V1__ferry_schema`：原 V1~V5 的演进（结构 → 演示数据 →
+> 知识库 → 修正 `is_free` → 锁定口令）已合并进同一次执行。此后只许追加 `V2__xxx`，**不许再改基线**——
+> Flyway 按文件全文算校验和，改一个字节就会让所有已有库 `Validate failed: checksum mismatch`。
 
 走 Docker 的话这一步不用管，`docker compose up -d` 会建好空库再交给 Flyway。
 
@@ -55,7 +59,7 @@
 mysql -uroot -p -e "CREATE DATABASE ferry CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
 ```
 
-> 首启会多花几秒执行 V1~V3。想从零重来就删库重建，**不要重跑 `V1`**：
+> 首启会多花几秒执行 `V1__ferry_schema`。想从零重来就删库重建，**不要重跑 `V1`**：
 > 它没有 `DROP TABLE`，在已有库上执行会直接报「表已存在」。
 
 ### 2. 配置环境变量
@@ -123,7 +127,7 @@ docker compose up -d --build
 
 几点说明：
 
-- **首次启动 MySQL 会自动执行 `schema.sql` + `data.sql`** 完成建库与灌数，
+- **MySQL 容器只负责把空库建出来**，建表与灌数全部交给 backend 启动时的 Flyway，
   约需 **20-30 秒**。等 `docker compose ps` 里 `ferry-mysql` 变成 `healthy`、
   `ferry-backend` 也变成 `healthy` 之后再访问前端，否则可能出现空列表。
 - 前端映射到宿主机 **8088**（不是 8080，避开花式冲突）；
@@ -135,10 +139,11 @@ docker compose up -d --build
 - 改了 Java / Vue 代码后执行 `docker compose up -d --build` 重新构建；
   依赖层有缓存，只改业务代码时通常十几秒完成。
 - 停止：`docker compose down`；**连数据一起清空**（下次启动由 Flyway 依次执行
-  `db/migration/V1~V3`，自动重建 18 张表并灌入种子数据）：`docker compose down -v`。
-- 清空后**还要补一步**：分块与向量是应用生成的，全新库里知识库分块为 0。
-  用管理员账号各调一次 `POST /api/admin/knowledge/rebuild` 与
-  `POST /api/admin/knowledge/sync-jobs`，助教与岗位问答才能检索到内容。
+  `db/migration/V1__ferry_schema.sql`，自动重建 18 张表并灌入种子数据）：`docker compose down -v`。
+- **清空后不用再手工补数据**：`JobKnowledgeSyncJob` 挂在 `ApplicationReadyEvent` 上，
+  容器 healthy 后会自动同步岗位文档并重建分块与向量。实测 `down -v` 重建后约 30 秒即达到
+  **87 文档 / 265 分块 / 265 向量**。手工接口 `POST /api/admin/knowledge/rebuild`
+  与 `sync-jobs` 只在需要**强制重建**时用（改了分块策略、或往库里直接灌了文档）。
 
 ### 国内网络环境的两处配置
 
@@ -185,17 +190,18 @@ docker compose up -d --build
 ferry/
 ├── backend/                      Spring Boot 后端
 │   ├── src/main/java/seb/
-│   │   ├── controller/           接口层（8 个）
-│   │   ├── service/              业务层（8 个）
-│   │   ├── mapper/               数据访问层（MyBatis-Plus）
-│   │   ├── entity/ dto/          实体与传输对象
-│   │   ├── auth/                 JWT 工具与拦截器
-│   │   ├── common/               统一响应、异常、分页
-│   │   └── config/               配置类
-│   └── src/main/resources/db/    schema.sql、data.sql
-├── frontend/                     Vue 3 前端（36 个页面/组件）
-├── test/                         接口测试、UI 自动化、性能测试
-├── docs/                         需求、设计、数据库、测试报告
+│   │   ├── controller/ service/  基础业务：课程、交易、简历、审核（11 个 controller）
+│   │   ├── ai/                   智能助教与岗位问答：向量检索、重排、问题分流、SSE
+│   │   ├── interview/            模拟面试：动态出题、逐点评分、报告
+│   │   ├── mapper/ entity/ dto/  数据访问、实体与传输对象
+│   │   ├── auth/                 JWT 工具与三角色拦截器
+│   │   ├── common/               统一响应、异常、分页、列表缓存
+│   │   └── config/               数据源、MyBatis-Plus、向量库等配置
+│   └── src/main/resources/db/migration/   Flyway 单条基线 V1__ferry_schema
+├── frontend/                     Vue 3 前端（33 个页面 + 11 个通用组件）
+├── config/                       岗位方向词表、地区词表（只读挂载，改词只重启不重建）
+├── test/                         196 条接口用例、UI 自动化、性能测试
+├── docs/                         需求、设计、数据库、测试报告、S3/S4 设计稿
 └── .env.example                  环境变量清单
 ```
 
@@ -209,7 +215,8 @@ ferry/
 | 课程 | ✅ | 浏览、筛选、详情、章节、学习进度 |
 | 交易 | ✅ | 购物车、下单、订单查询 |
 | 简历与投递 | ✅ | 简历维护、职位投递、投递状态跟踪 |
-| 上下架审核 | ✅ | 讲师/企业提交申请，管理员审核 |
+| 上下架审核 | ✅ | 讲师/企业提交申请，管理员审核；课程与职位**都可申请下架**，下架需审核后才生效 |
+| 讲师工作台 | ✅ | 「我发布的课程」按四态展示（待审核 / 已上架 / 已下架 / 已驳回），可申请下架；职位侧同页看投递 |
 | 后台管理 | ✅ | 用户、课程、职位、订单管理 |
 | 模拟面试（练习） | ✅ | 依据目标岗位动态出题、逐题作答、会追问；结束才给带原文证据的三维报告。**分数只给学员自己看，招聘方看不到** |
 | 学习答疑（生成式） | ✅ | 不检索、不拒答，讲清楚 + 给例子；**支持多轮追问**，会话在页面间保留 |
@@ -227,8 +234,9 @@ ferry/
 | S1 工程地基 | 升级 Java 21、Service 接口化、补事务、Docker Compose、密码脱敏 | ✅ 完成 |
 | S2 智能助教 | 知识库建模、文档分块、向量检索、双范式问答（生成式 + RAG）、引用溯源、Python 评测 | ✅ 完成 |
 | S3 模拟面试 | 练习工具：动态出题、多轮追问、rubric 逐点核验 + 原文证据报告、练习与投递解耦 | ✅ 完成（端到端复测 23/23） |
-| S4 质量与性能 | JUnit 单测（64 条）、慢 SQL 诊断、Redis 列表缓存、并发压测对比 | ✅ 完成（压测结论：瓶颈在数据库与 CPU，虚拟线程反而慢 10%，未启用） |
-| S5 展示 | README 精修、演示 GIF、GitHub Actions CI | 🔄 进行中（CI 三作业全绿：单测 64 / 前端构建 / 接口 196，截图与 GIF 待做） |
+| S4 质量与性能 | JUnit 单测（79 条）、慢 SQL 诊断、Redis 列表缓存、并发压测对比 | ✅ 完成（压测结论：瓶颈在数据库与 CPU，虚拟线程反而慢 10%，未启用） |
+| S5 展示 | README 精修、演示 GIF、GitHub Actions CI | ✅ 完成（CI 三作业全绿：单测 79 / 前端构建 / 接口 196；演示 GIF 待补） |
+| 交付前审计 | 登录态串号、投递事务与并发计数、分页上限、检索降级、企业端下架入口、死代码清理 | ✅ 完成（2026-12-04，详见 HANDOFF §7） |
 | 收尾 | 接口层 VO 化、出题锁换 Redis、岗位同步补偿、196 条接口用例进 CI、功能补齐与全站巡检 | ✅ 完成（2026-12-01） |
 
 ### 同一个入口，两种问答范式
@@ -307,7 +315,8 @@ ferry/
 - 仓库内所有用户数据均为虚构，手机号统一为 `138xxxxxxxx` 占位段，邮箱统一为 `@ferry.local`。
 - **章节视频随仓库提供**：`backend/uploads/video/` 下有 37 个 5 秒示例片段（共约 2.4MB，由 ffmpeg 的 test-pattern 生成），
   学习页可以直接播放、拖进度条、来回切章。它们只是占位内容，用来验证播放链路，不是真实课程。
-- 封面图与简历附件仍是占位路径，访问会 404，属预期行为。
+- 封面图、讲师 logo 与示例简历文件随仓库提供（`backend/uploads/cover|logo|demo`，以只读挂载进容器，
+  `down -v` 也不会丢）；头像目录在首次上传时由程序创建，仓库里不预置。
 - 数据库口令与 JWT 密钥通过环境变量注入，`.env` 已被 `.gitignore` 排除。
 
 ## License

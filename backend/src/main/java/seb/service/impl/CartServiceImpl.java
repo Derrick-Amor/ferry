@@ -17,7 +17,6 @@ import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * {@link CartService} 的实现。

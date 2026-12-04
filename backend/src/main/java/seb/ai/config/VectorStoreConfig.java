@@ -1,5 +1,7 @@
 package seb.ai.config;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.vectorstore.redis.RedisVectorStore;
 import org.springframework.beans.factory.annotation.Value;
@@ -39,6 +41,8 @@ import redis.clients.jedis.JedisPooled;
  */
 @Configuration
 public class VectorStoreConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(VectorStoreConfig.class);
 
     /**
      * 向量库客户端。
@@ -84,6 +88,7 @@ public class VectorStoreConfig {
      * @param embeddingModel 由 {@code spring.ai.openai.embedding} 装配的 BAAI/bge-m3
      * @param indexName      索引名
      * @param prefix         key 前缀
+     * @param initializeSchema 启动时是否建索引（见 application.properties 末尾的说明）
      * @return 声明了业务 metadata 字段的向量库
      */
     @Bean
@@ -92,7 +97,7 @@ public class VectorStoreConfig {
                                              @Value("${spring.ai.vectorstore.redis.index-name:ferry-knowledge}") String indexName,
                                              @Value("${spring.ai.vectorstore.redis.prefix:ferry:chunk:}") String prefix,
                                              @Value("${ferry.ai.vectorstore.initialize-schema:true}") boolean initializeSchema) {
-        return RedisVectorStore.builder(jedis, embeddingModel)
+        RedisVectorStore.Builder builder = RedisVectorStore.builder(jedis, embeddingModel)
                 .indexName(indexName)
                 .prefix(prefix)
                 .initializeSchema(initializeSchema)
@@ -105,7 +110,48 @@ public class VectorStoreConfig {
                         // 会召回一堆 Java 教程，再被当成年薪答案。
                         RedisVectorStore.MetadataField.numeric("sourceType"),
                         // courseId 可能为空，写索引时统一落 0；过滤时 0 表示「不属于任何课程」
-                        RedisVectorStore.MetadataField.text("title"))
-                .build();
+                        RedisVectorStore.MetadataField.text("title"));
+        return new ResilientRedisVectorStore(builder);
+    }
+
+    /**
+     * 索引创建失败只降级、不阻断启动的 {@link RedisVectorStore}。
+     *
+     * <p>为什么必须包这一层：{@code afterPropertiesSet()} 在建索引前会调
+     * {@code schemaFields()} → {@code EmbeddingModel.dimensions()}，即真的发一次
+     * embedding 请求来拿维度（Spring AI 1.0.0 没有直接指定维度的入口）。没配
+     * 模型 Key 时这一步 401，异常直接冲出 Bean 创建过程 → 上下文启动失败 →
+     * 容器 {@code restart: unless-stopped} 无限重启，前端因为
+     * {@code depends_on: condition: service_healthy} 永远起不来。
+     * 「只想看看页面」的人会卡在这里，而不是看到「检索不可用」。
+     *
+     * <p>为什么不能改成「默认把 initializeSchema 关掉」：索引只在
+     * {@code afterPropertiesSet()} 里创建，{@code /api/admin/knowledge/rebuild}
+     * 只写向量、不建索引。关掉之后一旦 {@code docker compose down -v} 清掉
+     * Redis 卷，rebuild 会「成功」返回向量条数，但检索永远 0 命中——
+     * 一个没有任何报错的静默故障，比启动失败难查得多。
+     *
+     * <p>降级后的恢复路径：配好 Key（{@code SILICONFLOW_API_KEY}）后重启 backend。
+     * 索引已存在时 {@code afterPropertiesSet()} 会在 {@code FT._LIST} 那一步直接返回，
+     * 所以重复启动不会重复建索引，也不会再打 embedding 接口。
+     */
+    static class ResilientRedisVectorStore extends RedisVectorStore {
+
+        ResilientRedisVectorStore(RedisVectorStore.Builder builder) {
+            super(builder);
+        }
+
+        @Override
+        public void afterPropertiesSet() {
+            try {
+                super.afterPropertiesSet();
+            } catch (Exception e) {
+                log.error("[vectorstore] 向量索引未初始化成功，智能助教/检索功能不可用"
+                        + "（课程、订单等增删改查接口不受影响）。九成是 SILICONFLOW_API_KEY "
+                        + "没配或失效，也可能是 Redis 未就绪。配好 Key 后重启 backend 即可"
+                        + "自动建索引——注意 /api/admin/knowledge/rebuild 只写向量、不建索引，"
+                        + "靠它救不回来。", e);
+            }
+        }
     }
 }

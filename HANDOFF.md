@@ -1,18 +1,25 @@
 # 渡口 Ferry · 项目交接文档
 
 > 写给接手的新对话。读完这份，你应该能在不看历史聊天记录的情况下继续推进。
-> 最后更新：**2026-12-04**（问答合并 + 岗位问答边界修复、收藏补课程、个人中心重做；代码已提交 `a0d4ae4`，**尚未推送**）
+> 最后更新：**2026-12-04**（交付前只读审计 + 修复：登录态串号、事务与并发计数、分页上限、
+> 检索降级、企业端下架入口、死代码清理；本轮改动 **47 文件 +531/−146，尚未提交**）
 
 ---
 
 ## 0. 五句话确认状态
 
-- **阶段**：S0→S5 全部完成，功能与工程质量都到了一个可交付的稳定点。**没有半成品模块**。
-  12-02 / 12-03 又清了两轮债：问答双入口合并、岗位问答边界（省份 / 候选集 / 枚举拼装）、收藏页补课程、个人中心重做。
-- **已完成**：monorepo 治理、两条 AI 链路（`scope=auto` 统一分流）、Flyway 迁移（V1~V5）、**79 条单测**、196 条接口用例、CI 三作业、三角色 41 项浏览器巡检、个人中心头像上传、地区词表与结构化候选枚举。
-- **下一步**：先把 `a0d4ae4` 推上去（本地有 **2 个提交**待推送：代码 + 本文档更新；推送后 CI 会跑那 196 条）；之后没有必须做的项，可选方向见 §七：演示材料 > 空状态优化 > 检索链路进 CI。
-- **阻塞项**：无。4 容器 healthy。演示库基线：**8 用户 / 3 场种子面试 / 87 文档 / 265 分块**。`student01` 的头像与收藏是当前演示状态（头像是作者自己上传的），别当脏数据清掉。
-- **不能做**：不改技术栈（§三已定死）；不把练习分当招聘评价；不删 `docs/`；不代做 git 登录态操作。
+- **阶段**：S0→S5 全部完成，且 12-04 做了一轮**交付前只读审计**。之前说不出口的两个缺口
+  （企业端只能申请上架、下架接口前端零调用）已经补上，功能表与代码现在对得上了。
+- **已完成**：monorepo 治理、两条 AI 链路（`scope=auto` 统一分流）、Flyway（2026-12-05 起单条基线 `V1__ferry_schema`）、**79 条单测**、
+  196 条接口用例、CI 三作业、三角色巡检、个人中心、地区词表与结构化候选枚举；
+  12-04 修复登录态串号、投递事务与并发计数、分页上限、检索降级，新增「我发布的课程」页。
+- **下一步**：① 推送（本地待推送提交 + 本轮改动）；② 演示 GIF；③ 可选：给 `GET /api/course/my-published`
+  补 pytest 覆盖（现在零自动化）。
+- **阻塞项**：无。2026-12-04 21:35 起在本机 Docker 上跑了运行时验证：下架全链路、收藏计数、
+  登录态不串号三条都通过，细节见 §7.13 第六节。**唯一没验的**是「没有模型 Key 的全新部署」——
+  现有库向量索引已存在，`afterPropertiesSet` 会在 `ftList` 那步直接返回，触发不到降级分支。
+- **不能做**：不改技术栈（§三已定死）；不把练习分当招聘评价；不删 `docs/`；
+  **不改 V1/V2/V3 三个迁移文件的任何字节**（含注释，Flyway 按全文算校验和）；不代做 git 登录态操作。
 
 ---
 
@@ -21,7 +28,7 @@
 1. **读**：§0 → §三 技术栈 → §七 下一步 → §八 已知问题。要改问答先看 §7.11~§7.12（最近两轮的来龙去脉）；改收藏 / 个人中心看 §7.11。
 2. **跑**：
    ```bash
-   docker compose up -d --wait          # 4 容器，首次会执行 Flyway V1~V5
+   docker compose up -d --wait          # 4 容器，首次会执行 Flyway V1__ferry_schema
    docker compose ps                    # 期望 mysql/redis/backend 均 healthy
    python test/s3/qa_retest.py          # 期望 PASS 23/23，约 90 秒
    python scripts/eval_assistant.py --user student01   # 四项指标，约 4 分钟
@@ -222,7 +229,8 @@ bge-reranker 打了 0.31，照样放行去生成。实测 19 条黄金集后：
 37 篇逐篇调 embedding，实测 15~18 秒；但 nginx 的 `proxy_read_timeout` 是 60 秒，
 一旦上游排队就会 504——事情做了，却没人知道做完了没有。
 S2-C 做成**异步 + 内存态进度**（`KnowledgeRebuildJob`），接口立刻返回，
-前端轮询 `/api/admin/knowledge/status`。重启会丢进度，对可重试操作无害。
+进度用 `GET /api/admin/knowledge/status` 查。**这个接口没有前端页面**（2026-12-04 审计确认
+前端对 `knowledge` 零引用），要用 curl 手工看。重启会丢进度，对可重试操作无害。
 
 ### 12. 别把所有问答都套上 RAG
 
@@ -402,6 +410,10 @@ ubuntu runner 上同一个文件是 `100644`，直接 `Permission denied`。
 Unable to parse statement in db/migration/V3__knowledge_seed.sql at line 785
 No value provided for placeholder: ${DB_URL}
 ```
+
+> 该文件已于 2026-12-05 并入 `V1__ferry_schema`，但**下面这个雷还在**：合并后的基线里
+> 同样带着那些课程正文，所以 `spring.flyway.placeholder-replacement=false` 这条设置
+> 不能删。
 
 原因不是 SQL 写错，而是**课程正文里就写着 `${DB_URL}`、`${DB_PASSWORD}`** 这类示例
 （那一章讲的是配置外置）。Flyway 默认会把 `${}` 当自己的变量去替换，正文里的示例
@@ -790,26 +802,32 @@ python test/s3/qa_retest.py     # 期望 PASS 23 / 23
 注意其中一条抖动：同一轮「库外不编造」曾出现 4/5，原因是模型措辞换成了「未提及」这类
 不在词表里的说法，已把词表放宽到 13 个常见表述，但**这仍是模型非确定性带来的度量噪声**。
 
-### 7.6 数据库迁移约定（Flyway，2026-11-30 起）
+### 7.6 数据库迁移约定（Flyway，2026-11-30 起；2026-12-05 起单条基线）
 
 | 事项 | 约定 |
 |---|---|
-| 改表 | 新建 `db/migration/V<n>__短说明.sql`，只写增量。**不许改 V1~V3**：Flyway 存了校验和，改了启动直接失败 |
+| 改表 | 新建 `db/migration/V<n>__短说明.sql`，只写增量 |
+| **不许改已有迁移** | Flyway 按文件全文算校验和，改一个字节 → 已有库 `Validate failed: checksum mismatch`，后端起不来 |
 | 版本号 | 递增整数，不跳号不复用；只追加 |
 | 回滚 | 社区版没有 undo，要回滚就写一个反向迁移 |
-| 从零重建 | `docker compose down -v`，启动时依次跑 V1→V2→V3 |
-| 旧卷 | 非空库走 baseline（`baseline-version=3`），不会被重复建表；S2 及更早的库用 `db/legacy/s3-interview.sql` 补完再 baseline |
-| 种子数据 | 只在空库上跑一次。想重灌就 `down -v`，别指望重跑 V2 |
-| CI | 单测不碰数据库，所以 CI 不跑迁移；迁移的正确性靠「`down -v` + 起容器」验证 |
+| 从零重建 | `docker compose down -v`，启动时执行唯一基线 `V1__ferry_schema` |
+| **旧数据卷** | 2026-12-05 之前建的卷（`flyway_schema_history` 里还带 V1~V5 五条）**必须先 `down -v`**；不能靠 `baseline-version=1` 蒙混——baseline 会跳过建表，库里还是旧结构，Flyway 却认为已是最新 |
+| 种子数据 | 只在空库上跑一次。想重灌就 `down -v`，别指望重跑基线 |
+| CI | 单测不碰数据库，CI 不跑迁移；正确性靠「`down -v` + 起容器」验证 |
 
-**V1 是压平基线**：含截至 S3 的全部 18 张表，并去掉了原脚本里的 18 条 `DROP TABLE`
-（留在链里等于给误删数据留后门）。已验证：V1 的 DDL 与迁移前的 `schema.sql`
-逐行比对 409 行、0 处差异。
+**`V1__ferry_schema` 是唯一真相源**：2026-12-05 由原 V1~V5 合并（3199 行），内含建表 + 演示数据 +
+37 份课程文档 + 两处数据修正（`is_free` 语义、8 个种子口令）。原 V4/V5 的修正已内联，
+所以新建库**直接就是正确状态**，不需要再补执行什么。原件备份在仓库外，也在 git 历史里。
+`spring.flyway.baseline-version` 已同步改成 `1`。
 
-**`down -v` 之后要补一步**：分块与向量是应用生成的，全新库里 `knowledge_chunk` 是 0。
-需要用 admin 接口各触发一次「全量重建」与「岗位同步」（`POST /api/admin/knowledge/rebuild`、
-`POST /api/admin/knowledge/sync-jobs`），否则助教与岗位问答检索不到内容。这一步以前就有，
-只是从来没人写进文档。
+**`down -v` 之后不需要手工补数据（这条以前写错了）**：`JobKnowledgeSyncJob` 挂在
+`ApplicationReadyEvent` 上（`JobKnowledgeSyncJob:111`），容器一 healthy 就自动同步 50 份岗位文档
+并重建分块与向量。实测 2026-12-05 01:28：`down -v` → `up -d` → 约 30 秒后
+`knowledge_doc=87 / knowledge_chunk=265 / vectorTotal=265`，全程零人工干预。
+另有 `@Scheduled(cron="0 0 3 * * ?")` 每天 3 点兜底同步。
+
+> 手工接口（`POST /api/admin/knowledge/rebuild`、`sync-jobs`）仍保留，用途是**强制重建**
+> （改了分块策略、或往库里直接灌了文档）。但它们救不回「索引从没建起来」的情况——见 §7.13。
 
 ### 7.7 接口层 VO 改造（2026-11-30 完成）
 
@@ -1073,6 +1091,141 @@ GitHub Secret，代价是每次推送都消耗 embedding 配额。
 
 **已知边界**：短追问不会继承上一轮的城市（「深圳有哪些岗位」→「RAG 应用工程师呢」只在语义上偏向深圳，不作为硬条件）；地区别名是子串匹配，「粤」这类单字别名理论上可能被公司名误伤，真出现再把别名收紧。
 
+### 7.13 交付前审计与修复（2026-12-04）
+
+作者的要求是「别做测试文档留底，先把功能问题解决、检查代码、删无用代码」。于是做了两路**只读**审计：
+一路看部署与工程结构，一路看代码质量与前后端契约。审计不改文件，问题按 P0/P1/P2 分级后才动手。
+
+**一、修掉的真问题（P0）**
+
+| 编号 | 问题 | 机制 | 改法 |
+|---|---|---|---|
+| C1 | **登录态串号** | `JwtInterceptor.preHandle` 先 `UserContext.set()` 再判管理员权限并 `throw`。Spring 的 `applyPreHandle` 只在正常返回后推进 `interceptorIndex`，抛异常时 `triggerAfterCompletion` 从 -1 起循环，`afterCompletion` **一次都不执行** → ThreadLocal 残留到同线程的下一个请求。**2026-12-04 实测：撤掉清理后，keep-alive 连接上 30/30 次匿名请求都读到了上一个用户的收藏状态——不是偶发，是必现** | `preHandle` 进门第一行 `UserContext.clear()`；`GlobalExceptionHandler` 的 `handleBusiness`/`handleOther` 各加 `finally` 清一次。**两处互为保险，删任何一处都会退化** |
+| C2 | 投递/发布职位跨表两写无事务 | 会留「有投递无计数」的脏数据 | 两个方法加 `@Transactional(rollbackFor = Exception.class)` |
+| C3 | `apply_count` 读-改-写非原子 | `setApplyCount(get()+1)` 再整行 `updateById`，并发丢计数 | `JobMapper.increaseApplyCount` 走 `UPDATE job SET apply_count = apply_count + 1` |
+| C8 | 公开接口分页无上限 | `GET /api/job/list?size=1000000` 能拉全表并序列化进 Redis | `PaginationInnerInterceptor.setMaxLimit(100L)`。**没有**去 DTO 加 `@Max`——`list` 的参数上没 `@Validated`，加了不生效 |
+
+**二、部署健壮性（P1）**
+
+- **无模型 Key 时容器无限重启**：`sk-placeholder` 只解决了 `ChatModel` 构造期的 `Assert.hasText`，第二层是
+  `RedisVectorStore.afterPropertiesSet()` 探测 embedding 维度 → 401 → Bean 创建失败 → `restart: unless-stopped` 循环。
+  改法：`VectorStoreConfig` 里用 `ResilientRedisVectorStore` 覆盖 `afterPropertiesSet`，失败只打日志不阻断启动。
+  **不能改成「把 `initialize-schema` 默认关掉」**——反编译 `spring-ai-redis-store-1.0.0.jar` 确认 `ftCreate` 只在
+  `afterPropertiesSet()` 出现一次，`POST /api/admin/knowledge/rebuild` **只写向量、不建索引**；关掉之后新库上
+  rebuild 会返回 265 条却一条都搜不到，静默失效比启动失败更难查。
+- **检索侧必须配套兜底**：`KnowledgeRetrievalServiceImpl` 的 `similaritySearch` 原来裸调，索引不存在时抛
+  `JedisDataException: Unknown Index name` 一路冒到 controller 变 500。现在包成空召回 + error 日志
+  （岗位问答据此如实拒答，学习答疑不受影响）。
+- **面试 SSE 被 60s 掐断**：`/api/interview/{id}/question` 与 `/report` 落在通用 `location /api/`（`proxy_read_timeout 60s`），
+  后端 emitter 是 180s。新增 `location /api/interview/` 块，与助教 SSE 块 14 个字段逐条对齐（190s + `proxy_buffering off`）。
+- **本地非 Docker 启动词表路径落空**：`file:./config/xxx.json` 相对 `backend/` 解析，而 `config/` 在仓库根。
+  两个 Dictionary 的 `resolve()` 补了 `file:../config/` 与 `classpath:config/` 两级候选，照抄 `InterviewFallbackBank` 的写法。
+- **`application.properties:73`** 的 api-key 默认值改成 `${SILICONFLOW_API_KEY:sk-placeholder}`，与 compose 口径一致，
+  本地 `mvn spring-boot:run` 没配 Key 也能起来（调模型才 401）。
+- **`application.properties` 里 `spring.ai.vectorstore.redis.initialize-schema` 已删**：是死配置，
+  自定义 Bean 让自动配置回退，这项没有任何读取点；真正的开关是 `ferry.ai.vectorstore.initialize-schema`。
+- **`REDIS_PASSWORD` 下沉进 compose** 的 backend `environment`（properties 一直在读，compose 没传）。
+
+**三、补齐的功能缺口（P2 里最重要的一条）**
+
+审计发现：讲师/企业（role=1）登录后只有「申请上架」「发布职位」「看候选人」三个页面，**没有「我发布的课程」**，
+课程提交后自己再也看不见；`POST /api/course/offline`、`POST /api/job/offline` 后端写好但前端零调用，
+连带 `ApplyServiceImpl.audit` 里 `applyType==3/4` 两个分支是死分支。README 却写着「上下架审核 ✅」。
+
+补完的东西：
+- 后端 `GET /api/course/my-published`（按 `teacher_id` 查，**不筛 status**——待审核与已驳回必须让申请人看见，
+  否则提交完像石沉大海）
+- 前端 `views/course/MyPublishedCourses.vue` + 路由 `/course/my-published` + 讲师菜单项
+- 共用组件 `components/ReasonDialog.vue`（课程页与职位页下架理由弹窗）
+- `JobApplicants.vue` 把 `<select>` 换成职位列表（`<option>` 里塞不进按钮），顺带修了「每次 `loadJobs()`
+  都把选中项重置成 `jobs[0]`」的既有 bug
+- 四个空状态补引导动作（`MyCourse` / `MyApply` / `JobApplicants` 两处）
+
+`course.status` 是**四态**：`0 待审核 / 1 已上架 / 2 已下架 / 3 已驳回`（V1:101 的 CHECK 与
+`ApplyServiceImpl.audit:85-101` 互相印证）。`is_free` 是 **1=免费 / 0=付费**，V1 的列注释写反了，
+V4 已摆正——别按 V1 的注释理解。
+
+**四、删掉的死代码（均有全仓库零引用证据）**
+
+3 个 Java 文件（`dto/ApplyDTO`、`entity/Company`、`mapper/CompanyMapper`）、2 个字段
+（`AssistantServiceImpl.topK`、`AiInterviewTurn.answerTime`）、35 行未使用 import、3 个前端 api 函数、3 条 CSS 选择器。
+`company` 表与 `answer_time` 列**都保留**——表有外键与种子数据，列仍由原生 SQL 写入（只是 Java 侧不映射）。
+
+**五、刻意没改的（别以为是漏了）**
+
+- **V1/V2/V3 迁移文件的头部注释**（提到 `schema.sql`、`data.sql`，这些文件已不存在）。Flyway 按全文算校验和，
+  改一个汉字就会让已有库 `Validate failed: checksum mismatch`，后端起不来。改动收益 6 行过时注释，
+  代价是一次 `down -v`（连头像命名卷一起清）——不划算。
+- **四处 N+1**（`JobServiceImpl.myApplicants/myApplications`、`CartServiceImpl.list`、`OrderServiceImpl.create` 重复查两遍）。
+  数据量下没到痛感，改法有现成范式（`JobServiceImpl.myCollections` 就是正确写法），留给以后。
+- **两套 SSE 实现**（`SseWriter` vs `AssistantController#send`；`utils/sse.js` vs `api/assistant.js#dispatch`）。
+  两处注释都写明「复制而非抽取」及理由（助教 3 种事件 vs 面试 6 种事件，要能各自演进）。
+- **`Job.collectCount` 已改成真维护**（原来恒为 0，岗位卡永远显示「0 人收藏」）：`collect()` 的两个分支分别
+  `+1`/`−1`，减法用 `GREATEST(x−1, 0)` 防下溢。
+
+**六、运行时验证结果（2026-12-04 21:35，本机 Docker 实测）**
+
+环境：Docker Desktop **4.100.1**，装在 `C:\Users\D.Amor\AppData\Local\Programs\DockerDesktop`。
+**坑：Git Bash 的 PATH 被工具链裁过，`which docker` 查不到**，会误判成「没装 Docker」；
+要用绝对路径调 `...\DockerDesktop\resources\bin\docker.exe`。Git Bash 里 `docker` 不可用不代表机器没有。
+
+| 项 | 结果 |
+|---|---|
+| 镜像重建 | `docker compose up -d --build` **1m13s**，依赖层全命中缓存 |
+| 启动 | Flyway `Successfully validated 5 migrations`、无 checksum mismatch、`Started in 8.706s` |
+| 健康 | 4 容器 healthy，backend 重建后 20s 内 healthy |
+| **下架全链路** | **通过** — course id=5 → `POST /course/offline` → `/apply/pending` 出现 `applyType=3` → `POST /apply/audit` 通过 → status 变 2 → 公开列表从 6 门变 5 门且不含它 |
+| **收藏计数（C13）** | **通过** — 9 → 10 → 9，toggle 两个方向都维护了 `collect_count` |
+| **登录态串号（C1）** | **通过** — 30 次非管理员打 admin 路径（全 403）后，紧跟 30 次匿名详情请求，`collected=true` 出现 **0 次** |
+| 前端路由 | `/course/my-published`、`/job/applicants`、`/interview/my`、`/admin/apply` 均返回 200；构建产物含两个新组件的 chunk |
+
+**C1 做了阳性对照（这一步最关键）**：临时注释掉 4 处 `UserContext.clear()` 重建后，同样的测试
+**30/30 次全部泄露**；恢复后 0/30。这既证明测试有效，也证明这个 bug 在 keep-alive 连接上是**必现**的，
+不是理论风险。恢复后 `git diff` 已逐一核对，与改动前一致。
+
+**验证产生的数据已还原**：course 5 的 `status` 改回 1；测试产生的 `apply` 记录已删；
+`student01` 对 job 50 的收藏与 `collect_count=10` 已补回（验证时被 toggle 掉过）。
+
+**仍未验的一条**：没有模型 Key 的全新部署。现有库里向量索引已存在，`afterPropertiesSet` 会在
+`ftList` 判断「索引已存在」后直接返回，根本走不到探测 embedding 那步，所以降级分支触发不了。
+要验它必须清 Redis 卷（索引一起清），代价大于收益；该分支的逻辑已用反编译字节码确认过。
+
+
+
+### 7.14 迁移链合并为单基线（2026-12-05）
+
+作者要求「把 V1~V5 合成一个文件、删掉 git 里的旧文件」，并明确接受重建。做了，代价也如实记在这。
+
+**改了什么**
+- `V1~V5` 按序合并成 **`V1__ferry_schema.sql`**（3199 行 / 215 KB），分 5 段：
+  `1. 建表` → `2. 演示数据` → `3. 知识库 37 篇` → `4. 修正 is_free` → `5. 锁定种子口令`
+- 原 5 个文件删除；`spring.flyway.baseline-version` 从 **3 改成 1**（不同步改会让非空库 baseline 跳过建表）
+- `docker compose down -v` 全量重建
+
+**验证结果**（重建后实测，与合并前逐项一致）
+| 项 | 值 |
+|---|---|
+| Flyway | `Successfully validated 1 migration`，应用 `1 - baseline`，2.18s |
+| 表数 | 19（18 业务 + `flyway_schema_history`，版本记录只有 1 条） |
+| 数据 | 8 用户 / 6 课程 / 50 岗位 / 免费课 2 门（证明 V4 内联生效） |
+| 知识库 | 87 文档 / 265 分块 / 265 向量（自动，见 §7.6，无需手调） |
+
+**代价（已发生，不可逆）**
+- 三个卷全删：`student01` 自己上传的头像、收藏、运行时注册的账号、旧面试记录**全部回到种子态**
+- 课程封面/视频不受影响（仓库只读挂载），示例简历也不受影响（在 `demo/`）
+- 备份在仓库外：`C:\Users\D.Amor\Desktop\ferry-migration-backup-2026-12-05\`
+  （5 个原迁移 + 410 KB 的 `mysqldump` 完整导出，需要回滚从这里恢复）
+
+**怎么读这个 3199 行的文件**
+- 搜 `-- ####` 找分段；建表段在第 1 段，演示数据从第 2 段开始
+- 段序**不可调换**：第 4/5 段是对第 2/3 段数据的修正，先灌错再改对，是原样保留的历史
+- V3 正文里嵌着 Markdown 教学代码块（`CREATE TABLE orders_bad` 之类），那是**知识文档的内容**，不是可执行 DDL——库里只有 18 张表
+
+> 教训：以后谁再提「合并迁移」，先讲清代价——**所有环境必须重建，演示数据全丢**。
+> 合并本身不难，难的是别人拉下来的旧卷会直接起不来。
+
+
+
 ## 八、已知问题（未修，别以为不存在）
 
 | 问题 | 严重度 | 位置 |
@@ -1082,6 +1235,9 @@ GitHub Secret，代价是每次推送都消耗 embedding 配额。
 | 只匹配到城市、方向却对不上时仍会作答 | 中 | `AssistantServiceImpl.prepareJob`；命中城市即答，模型需自行说明最接近的是哪些 |
 | 语料覆盖不全：37 章正文里没有「重载 / 多态」等基础概念 | 低 | LLM 生成时漏掉的；学习答疑已不依赖它，影响主要在课程原文检索 |
 | SSE 客户端中途断开会在容器层打 ERROR（`Broken pipe`） | 低（仅日志噪声） | Tomcat 在客户端断开后写响应失败；功能无影响，压测式快速关页面时会被放大 |
+| `GET /api/course/my-published` 只有前端角色控制 | 低 | `CourseController`；按 `teacherId` 过滤，学员调用只会拿到自己的空列表，读不到他人数据。要统一收紧就整批加，别单点加一处 |
+| 「申请下架」的防重复只在本次会话内 | 低 | 前端 `submitted` 数组刷新即丢；真正的幂等靠管理员审核时判「该申请已处理」 |
+| 新增页面与接口没有自动化覆盖 | 中 | `MyPublishedCourses.vue` 与 `GET /course/my-published` 不在 196 条 pytest 里；79 条单测是纯内存的，覆盖不了 DB 交互。补 pytest 是下一步 |
 | 全量重建会删旧分块重插，`knowledge_chunk.id` 整体换新 | 低 | 外部若缓存过 chunkId 会失效；引用只在单次回答内有效 |
 | `@Resource` 按类型回退注入（字段名 `userService` vs bean `userServiceImpl`） | 低 | 若将来一个接口多实现会歧义 |
 | 演示账号口令固定为 `123456`（V5 迁移写死哈希） | 低 | 仅演示数据；真实部署应改成首次启动随机生成 |
@@ -1135,8 +1291,8 @@ GitHub Secret，代价是每次推送都消耗 embedding 配额。
 | 想改什么 | 看哪里 |
 |---|---|
 | 建表/改表 | 新增一个 `backend/src/main/resources/db/migration/V<n>__<说明>.sql`，**不要改历史文件**（改了 checksum 不匹配，启动直接失败）。命名与约定见 §7.6 |
-| 种子数据 | `db/migration/V2__seed_data.sql`（8 账号，口令 123456） |
-| 知识库内容 | `db/migration/V3__knowledge_seed.sql`（37 章，LLM 生成） |
+| 种子数据 | `db/migration/V1__ferry_schema.sql` 第 2 段（8 账号，口令 123456） |
+| 知识库内容 | `db/migration/V1__ferry_schema.sql` 第 3 段（37 章，LLM 生成） |
 | AI 配置 | `application.properties` 的 `spring.ai.*` 与 `ferry.ai.*` 段 |
 | 问答提示词与拒答 | `seb/ai/service/impl/AssistantServiceImpl` |
 | 问答自动分流规则 | `seb/ai/service/QuestionRouter`（单测：`QuestionRouterTest`，8 条） |

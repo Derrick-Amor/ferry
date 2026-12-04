@@ -2,7 +2,6 @@ package seb.service;
 
 import seb.vo.ResumeUploadVO;
 import org.springframework.web.multipart.MultipartFile;
-import seb.entity.Resume;
 import seb.vo.ResumeVO;
 
 import java.util.List;

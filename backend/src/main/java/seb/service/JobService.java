@@ -5,11 +5,9 @@ import seb.vo.JobApplicationVO;
 import seb.common.PageResult;
 import seb.dto.JobApplyDTO;
 import seb.dto.JobQuery;
-import seb.entity.Job;
 import seb.vo.JobVO;
 
 import java.util.List;
-import java.util.Map;
 
 /**
  * 职位业务接口：浏览、收藏、投递与上下架申请。

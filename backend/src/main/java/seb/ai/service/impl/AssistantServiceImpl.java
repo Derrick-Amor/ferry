@@ -107,9 +107,6 @@ public class AssistantServiceImpl implements AssistantService {
     @Resource
     private JobQueryParser jobQueryParser;
 
-    @Value("${ferry.ai.retrieve-top-k:8}")
-    private int topK;
-
     @Value("${ferry.ai.job-retrieve-top-k:60}")
     private int jobTopK;
 

@@ -1,4 +1,954 @@
 -- ============================================================================
+-- 渡口 Ferry · 唯一基线迁移（2026-12-05 由 V1~V5 合并）
+-- ============================================================================
+-- 为什么合并：V1~V5 五条迁移的演进已经收敛，继续保留会让每次新库启动都多跑
+-- 四个版本。合并后本文件是**唯一**的 schema 真相源，此后只许追加 V2、V3……，不许再改本文件。
+--
+-- 内容来源（原件已备份，也在 git 历史里）：
+--   V1__baseline_schema.sql      18 张表结构                → 本文件 1. 建表部分
+--   V2__seed_data.sql            演示数据                   → 本文件 2. 种子数据部分
+--   V3__knowledge_seed.sql       37 份课程章节文档           → 本文件 3. 知识库部分
+--   V4__fix_course_is_free.sql   修正 is_free 语义           → 本文件 4. 数据修正部分
+--   V5__fix_seed_passwords.sql   锁定 8 个账号口令           → 本文件 5. 数据修正部分
+--
+-- 注意：4/5 两段是对 2/3 段数据的修正，顺序不可调换（先灌错数据再改对，是原样保留的）。
+-- 注意：内部注释里提到的 schema.sql / data.sql 是历史表述，内容已全部内联在本文件。
+--
+-- ⚠️ 本脚本建不出「完整演示库」，差的部分由应用运行时生成：
+--    · 岗位描述文档（knowledge_doc 里 source_type=2 的 50 份）→ 调 POST /api/admin/knowledge/sync-jobs
+--    · 265 个知识分块 + Redis 向量索引                    → 调 POST /api/admin/knowledge/rebuild
+--    裸执行结果：knowledge_doc=37、knowledge_chunk=0；完整演示库应为 87 / 265。
+-- ============================================================================
+
+-- ##################  1. 建表（原 V1__baseline_schema）  ##################
+
+-- ============================================================================
+-- 渡口 Ferry · 数据库结构定义（Schema / DDL）
+-- ----------------------------------------------------------------------------
+-- 用途：
+--   本脚本用于从零创建一个空白的 Ferry 数据库结构，共 18 张业务表。
+--   不含任何业务数据，种子数据由后续的 V2__seed_data.sql / V3__knowledge_seed.sql 负责。
+--
+-- 环境要求：
+--   MySQL 8.0.16 及以上（CHECK 约束自 8.0.16 起才会被真正强制执行；
+--   字符集 utf8mb4_0900_ai_ci 需要 8.0 及以上）。
+--
+-- 执行方式：由 Flyway 在应用启动时执行（classpath:db/migration）。
+--   本文件是压平基线（baseline），已包含截至 S3 的全部结构，不再含 DROP TABLE：
+--   Flyway 只会在空库上跑它一次，DROP 留在链里只会给「误删数据」留后门。
+--   需要从零重建开发库时用 `docker compose down -v`，而不是重跑本脚本。
+--
+-- 设计说明：
+--   * 所有表统一 ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+--   * 建表顺序严格遵循外键依赖：被引用的父表在前
+--       user -> company -> course -> course_chapter -> job -> 订单/购物车/收藏/
+--       学习记录/申请/AI 面试
+--   * DROP TABLE 顺序与建表顺序相反（先删子表再删父表），
+--     因此本脚本可反复执行而不会因外键依赖失败
+--   * 主键统一 BIGINT UNSIGNED AUTO_INCREMENT，AUTO_INCREMENT 起始值交由
+--     MySQL 自行分配（不写 AUTO_INCREMENT=n，避免导出残留影响新库）
+-- ============================================================================
+
+-- 强制客户端按 utf8mb4 解析本文件。
+-- Docker 容器内 initdb 时，客户端字符集可能因缺少 UTF-8 locale 退化为 latin1，
+-- 导致 UTF-8 中文经「latin1 解释 -> utf8mb4 存储」变成双重编码乱码。
+-- 显式声明确保脚本在任何客户端默认值下都能正确落库。
+SET NAMES utf8mb4;
+
+-- ---------------------------------------------------------------------------
+-- 清理：按“子表 -> 父表”的顺序删除，保证可重复执行
+-- ---------------------------------------------------------------------------
+-- ai_interview_turn 是 ai_interview 的子表，必须先删，否则会报
+-- Cannot drop table 'ai_interview' referenced by a foreign key constraint
+
+-- ---------------------------------------------------------------------------
+-- 1. user 用户表
+--    三种角色共表：0 学生 / 1 讲师或企业 / 2 管理员
+-- ---------------------------------------------------------------------------
+CREATE TABLE `user` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '用户ID',
+  `username` varchar(50) NOT NULL COMMENT '用户名(4~20位)',
+  `password` varchar(100) NOT NULL COMMENT '密码BCrypt密文(60字符)',
+  `nickname` varchar(50) DEFAULT NULL COMMENT '昵称(2~20位)',
+  `avatar` varchar(255) DEFAULT NULL COMMENT '头像URL',
+  `real_name` varchar(50) DEFAULT NULL COMMENT '真实姓名',
+  `phone` varchar(20) DEFAULT NULL COMMENT '手机号(大陆11位)',
+  `email` varchar(100) DEFAULT NULL COMMENT '邮箱',
+  `role` tinyint NOT NULL DEFAULT '0' COMMENT '角色:0学生 1讲师/企业 2管理员',
+  `status` tinyint NOT NULL DEFAULT '1' COMMENT '状态:0禁用 1正常',
+  `last_login_time` datetime DEFAULT NULL COMMENT '最近登录时间',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_user_username` (`username`),
+  UNIQUE KEY `uk_user_nickname` (`nickname`),
+  KEY `idx_user_phone` (`phone`),
+  KEY `idx_user_email` (`email`),
+  CONSTRAINT `chk_user_role` CHECK (`role` in (0,1,2)),
+  CONSTRAINT `chk_user_status` CHECK (`status` in (0,1))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户表';
+
+-- ---------------------------------------------------------------------------
+-- 2. company 公司表
+-- ---------------------------------------------------------------------------
+CREATE TABLE `company` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '公司ID',
+  `company_name` varchar(100) NOT NULL COMMENT '公司名称',
+  `industry` varchar(50) DEFAULT NULL COMMENT '行业',
+  `scale` varchar(20) DEFAULT NULL COMMENT '规模',
+  `address` varchar(255) DEFAULT NULL COMMENT '地址',
+  `logo` varchar(255) DEFAULT NULL COMMENT '公司Logo',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_company_name` (`company_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='公司表';
+
+-- ---------------------------------------------------------------------------
+-- 3. course 课程表（teacher_id -> user.id）
+-- ---------------------------------------------------------------------------
+CREATE TABLE `course` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '课程ID',
+  `course_name` varchar(100) NOT NULL COMMENT '课程名称',
+  `course_type` tinyint NOT NULL COMMENT '类型:1理论 2实训',
+  `tech_system` varchar(50) DEFAULT NULL COMMENT '技术体系',
+  `tech_direction` varchar(50) DEFAULT NULL COMMENT '技术方向',
+  `course_level` varchar(20) DEFAULT NULL COMMENT '课程等级',
+  `is_free` tinyint NOT NULL DEFAULT '0' COMMENT '0免费 1付费',
+  `price` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '价格',
+  `teacher_id` bigint unsigned DEFAULT NULL COMMENT '讲师ID',
+  `teacher_name` varchar(50) DEFAULT NULL COMMENT '讲师名称',
+  `cover_image` varchar(255) DEFAULT NULL COMMENT '封面图URL',
+  `description` text COMMENT '课程简介',
+  `rating` decimal(2,1) NOT NULL DEFAULT '0.0' COMMENT '评分(0~5)',
+  `enroll_count` int unsigned NOT NULL DEFAULT '0' COMMENT '报名学习人数',
+  `list_time` datetime DEFAULT NULL COMMENT '上架时间',
+  `status` tinyint NOT NULL DEFAULT '0' COMMENT '0待审核(不展示) 1已上架(展示) 2已下架(不展示) 3驳回(不展示)',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_course_type` (`course_type`),
+  KEY `idx_course_tech` (`tech_system`,`tech_direction`),
+  KEY `idx_course_status` (`status`),
+  KEY `idx_course_list_time` (`list_time`),
+  KEY `idx_course_enroll` (`enroll_count`),
+  KEY `idx_course_rating` (`rating`),
+  KEY `fk_course_teacher` (`teacher_id`),
+  CONSTRAINT `fk_course_teacher` FOREIGN KEY (`teacher_id`) REFERENCES `user` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `chk_course_free` CHECK (`is_free` in (0,1)),
+  CONSTRAINT `chk_course_price` CHECK (`price` >= 0),
+  CONSTRAINT `chk_course_rating` CHECK (`rating` between 0 and 5),
+  CONSTRAINT `chk_course_status` CHECK (`status` in (0,1,2,3)),
+  CONSTRAINT `chk_course_type` CHECK (`course_type` in (1,2))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='课程表';
+
+-- ---------------------------------------------------------------------------
+-- 4. course_chapter 课程章节表（course_id -> course.id，级联删除）
+-- ---------------------------------------------------------------------------
+CREATE TABLE `course_chapter` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '章节ID',
+  `course_id` bigint unsigned NOT NULL COMMENT '课程ID',
+  `chapter_name` varchar(100) NOT NULL COMMENT '章节/实验名称',
+  `video_url` varchar(255) DEFAULT NULL COMMENT '视频/实验资源地址',
+  `duration` int unsigned NOT NULL DEFAULT '0' COMMENT '时长(秒)',
+  `sort_no` int NOT NULL DEFAULT '0' COMMENT '排序号',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_course_chapter_course` (`course_id`),
+  CONSTRAINT `fk_chapter_course` FOREIGN KEY (`course_id`) REFERENCES `course` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='课程章节表';
+
+-- ---------------------------------------------------------------------------
+-- 5. job 职位表（company_id -> company.id，公司注销时置空）
+-- ---------------------------------------------------------------------------
+CREATE TABLE `job` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '职位ID',
+  `job_name` varchar(100) NOT NULL COMMENT '岗位名称',
+  `company_id` bigint unsigned DEFAULT NULL COMMENT '公司ID',
+  `company_name` varchar(100) DEFAULT NULL COMMENT '公司名称(冗余)',
+  `job_category` varchar(50) DEFAULT NULL COMMENT '职位分类',
+  `salary_min` decimal(10,2) DEFAULT NULL COMMENT '薪资下限',
+  `salary_max` decimal(10,2) DEFAULT NULL COMMENT '薪资上限',
+  `city` varchar(50) DEFAULT NULL COMMENT '工作城市',
+  `education` varchar(20) DEFAULT NULL COMMENT '学历要求',
+  `experience` varchar(20) DEFAULT NULL COMMENT '经验要求',
+  `description` text COMMENT '岗位描述',
+  `apply_count` int unsigned NOT NULL DEFAULT '0' COMMENT '申请人数',
+  `collect_count` int unsigned NOT NULL DEFAULT '0' COMMENT '收藏人数',
+  `list_time` datetime DEFAULT NULL COMMENT '上架时间',
+  `status` tinyint NOT NULL DEFAULT '0' COMMENT '0待审核(不展示) 1已上架(展示) 2已下架(不展示) 3驳回(不展示)',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_job_category` (`job_category`),
+  KEY `idx_job_city` (`city`),
+  KEY `idx_job_status` (`status`),
+  KEY `idx_job_list_time` (`list_time`),
+  KEY `fk_job_company` (`company_id`),
+  CONSTRAINT `fk_job_company` FOREIGN KEY (`company_id`) REFERENCES `company` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `chk_job_salary_max` CHECK (`salary_max` >= 0),
+  CONSTRAINT `chk_job_salary_min` CHECK (`salary_min` >= 0),
+  CONSTRAINT `chk_job_salary_range` CHECK ((`salary_min` is null) or (`salary_max` is null) or (`salary_min` <= `salary_max`)),
+  CONSTRAINT `chk_job_status` CHECK (`status` in (0,1,2,3))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='职位表';
+
+-- ---------------------------------------------------------------------------
+-- 6. resume 简历表（user_id -> user.id，级联删除）
+-- ---------------------------------------------------------------------------
+CREATE TABLE `resume` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '简历ID',
+  `user_id` bigint unsigned NOT NULL COMMENT '用户ID',
+  `file_name` varchar(255) NOT NULL COMMENT '原始文件名',
+  `file_url` varchar(255) NOT NULL COMMENT '存储相对路径',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '上传时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_resume_user` (`user_id`),
+  CONSTRAINT `fk_resume_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='简历表';
+
+-- ---------------------------------------------------------------------------
+-- 7. cart 购物车表（user_id -> user.id，course_id -> course.id）
+--    同一用户同一课程只允许一条记录
+-- ---------------------------------------------------------------------------
+CREATE TABLE `cart` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '购物车ID',
+  `user_id` bigint unsigned NOT NULL COMMENT '用户ID',
+  `course_id` bigint unsigned NOT NULL COMMENT '课程ID',
+  `quantity` int unsigned NOT NULL DEFAULT '1' COMMENT '数量',
+  `checked` tinyint NOT NULL DEFAULT '1' COMMENT '是否勾选结算:0否 1是',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '加入时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_cart_user_course` (`user_id`,`course_id`),
+  KEY `fk_cart_course` (`course_id`),
+  CONSTRAINT `fk_cart_course` FOREIGN KEY (`course_id`) REFERENCES `course` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_cart_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `chk_cart_checked` CHECK (`checked` in (0,1)),
+  CONSTRAINT `chk_cart_qty` CHECK (`quantity` >= 1)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='购物车表';
+
+-- ---------------------------------------------------------------------------
+-- 8. course_collect 课程收藏表
+-- ---------------------------------------------------------------------------
+CREATE TABLE `course_collect` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `user_id` bigint unsigned NOT NULL COMMENT '用户ID',
+  `course_id` bigint unsigned NOT NULL COMMENT '课程ID',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '收藏时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_course_collect_user_course` (`user_id`,`course_id`),
+  KEY `fk_course_collect_course` (`course_id`),
+  CONSTRAINT `fk_course_collect_course` FOREIGN KEY (`course_id`) REFERENCES `course` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_course_collect_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='课程收藏表';
+
+-- ---------------------------------------------------------------------------
+-- 9. job_apply 职位投递表（依赖 user / job / resume）
+-- ---------------------------------------------------------------------------
+CREATE TABLE `job_apply` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '申请ID',
+  `user_id` bigint unsigned NOT NULL COMMENT '用户ID',
+  `job_id` bigint unsigned NOT NULL COMMENT '职位ID',
+  `resume_id` bigint unsigned DEFAULT NULL COMMENT '简历ID',
+  `status` tinyint NOT NULL DEFAULT '0' COMMENT '0已投递 1已查看 2面试邀请 3已录用 4已拒绝',
+  `apply_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '投递时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_job_apply_user` (`user_id`),
+  KEY `idx_job_apply_job` (`job_id`),
+  KEY `fk_job_apply_resume` (`resume_id`),
+  CONSTRAINT `fk_job_apply_job` FOREIGN KEY (`job_id`) REFERENCES `job` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_job_apply_resume` FOREIGN KEY (`resume_id`) REFERENCES `resume` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_job_apply_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `chk_job_apply_status` CHECK (`status` in (0,1,2,3,4))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='职位投递表';
+
+-- ---------------------------------------------------------------------------
+-- 10. job_collect 职位收藏表
+-- ---------------------------------------------------------------------------
+CREATE TABLE `job_collect` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `user_id` bigint unsigned NOT NULL COMMENT '用户ID',
+  `job_id` bigint unsigned NOT NULL COMMENT '职位ID',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '收藏时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_job_collect_user_job` (`user_id`,`job_id`),
+  KEY `fk_job_collect_job` (`job_id`),
+  CONSTRAINT `fk_job_collect_job` FOREIGN KEY (`job_id`) REFERENCES `job` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_job_collect_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='职位收藏表';
+
+-- ---------------------------------------------------------------------------
+-- 11. orders 订单表（user_id -> user.id，有订单的用户不允许物理删除）
+-- ---------------------------------------------------------------------------
+CREATE TABLE `orders` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '订单ID',
+  `order_no` varchar(32) NOT NULL COMMENT '订单号',
+  `user_id` bigint unsigned NOT NULL COMMENT '用户ID',
+  `total_amount` decimal(10,2) NOT NULL COMMENT '总金额',
+  `status` tinyint NOT NULL DEFAULT '0' COMMENT '0待支付 1已支付 2已取消 3已退款',
+  `pay_time` datetime DEFAULT NULL COMMENT '支付时间',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '下单时间',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_orders_no` (`order_no`),
+  KEY `idx_orders_user` (`user_id`),
+  KEY `idx_orders_status` (`status`),
+  CONSTRAINT `fk_orders_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `chk_orders_amount` CHECK (`total_amount` >= 0),
+  CONSTRAINT `chk_orders_status` CHECK (`status` in (0,1,2,3))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='订单表';
+
+-- ---------------------------------------------------------------------------
+-- 12. order_item 订单明细表（依赖 orders / course）
+-- ---------------------------------------------------------------------------
+CREATE TABLE `order_item` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '明细ID',
+  `order_id` bigint unsigned NOT NULL COMMENT '订单ID',
+  `course_id` bigint unsigned NOT NULL COMMENT '课程ID',
+  `course_name` varchar(100) DEFAULT NULL COMMENT '课程名称(快照)',
+  `price` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '成交单价',
+  `quantity` int unsigned NOT NULL DEFAULT '1' COMMENT '数量',
+  PRIMARY KEY (`id`),
+  KEY `idx_order_item_order` (`order_id`),
+  KEY `idx_order_item_course` (`course_id`),
+  CONSTRAINT `fk_order_item_course` FOREIGN KEY (`course_id`) REFERENCES `course` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_order_item_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `chk_order_item_price` CHECK (`price` >= 0),
+  CONSTRAINT `chk_order_item_qty` CHECK (`quantity` >= 1)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='订单明细表';
+
+-- ---------------------------------------------------------------------------
+-- 13. study_record 学习记录表（user / course / course_chapter）
+--     同一用户同一课程只保留一条进度记录
+-- ---------------------------------------------------------------------------
+CREATE TABLE `study_record` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `user_id` bigint unsigned NOT NULL COMMENT '用户ID',
+  `course_id` bigint unsigned NOT NULL COMMENT '课程ID',
+  `chapter_id` bigint unsigned DEFAULT NULL COMMENT '章节ID',
+  `progress` decimal(5,2) NOT NULL DEFAULT '0.00' COMMENT '学习进度(0~100)',
+  `last_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最近学习时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_study_record_user_course` (`user_id`,`course_id`),
+  KEY `idx_study_record_chapter` (`chapter_id`),
+  KEY `fk_study_record_course` (`course_id`),
+  CONSTRAINT `fk_study_record_chapter` FOREIGN KEY (`chapter_id`) REFERENCES `course_chapter` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_study_record_course` FOREIGN KEY (`course_id`) REFERENCES `course` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_study_record_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `chk_study_record_progress` CHECK (`progress` between 0 and 100)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='学习记录表';
+
+-- ---------------------------------------------------------------------------
+-- 14. apply 上下架申请表
+--     target_id 为多态字段（课程或职位），故意不加外键
+-- ---------------------------------------------------------------------------
+CREATE TABLE `apply` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '申请ID',
+  `apply_type` tinyint NOT NULL COMMENT '1课程上架 2职位上架 3课程下架 4职位下架(上下架=控制信息展示)',
+  `target_id` bigint unsigned NOT NULL COMMENT '目标课程/职位ID(多态,不加外键)',
+  `applicant_id` bigint unsigned NOT NULL COMMENT '申请人ID',
+  `reason` varchar(500) DEFAULT NULL COMMENT '申请理由',
+  `status` tinyint NOT NULL DEFAULT '0' COMMENT '0待审核 1通过 2驳回',
+  `auditor_id` bigint unsigned DEFAULT NULL COMMENT '审核人ID',
+  `audit_comment` varchar(500) DEFAULT NULL COMMENT '审核意见',
+  `audit_time` datetime DEFAULT NULL COMMENT '审核时间',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '申请时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_apply_applicant` (`applicant_id`),
+  KEY `idx_apply_status` (`status`),
+  KEY `idx_apply_type_target` (`apply_type`,`target_id`),
+  KEY `fk_apply_auditor` (`auditor_id`),
+  CONSTRAINT `fk_apply_applicant` FOREIGN KEY (`applicant_id`) REFERENCES `user` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_apply_auditor` FOREIGN KEY (`auditor_id`) REFERENCES `user` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `chk_apply_status` CHECK (`status` in (0,1,2)),
+  CONSTRAINT `chk_apply_type` CHECK (`apply_type` in (1,2,3,4))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='上下架申请表';
+
+-- ---------------------------------------------------------------------------
+-- 15. ai_interview AI 面试表（依赖 user / job）
+--     status：0 待开始 / 1 进行中 / 2 已完成（S3 起为唯一口径）
+--     S3 语义：score/tech_score/structure_score/match_score 只在报告生成后写入；
+--     result 为冻结列，仅存旧版 || 拼接答案，S3 起不再写入。
+-- ---------------------------------------------------------------------------
+CREATE TABLE `ai_interview` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '面试ID',
+  `user_id` bigint unsigned NOT NULL COMMENT '用户ID',
+  `job_id` bigint unsigned NOT NULL COMMENT '职位ID',
+  `status` tinyint NOT NULL DEFAULT '0' COMMENT '0待开始 1进行中 2已完成',
+  `score` decimal(5,2) DEFAULT NULL COMMENT '总分(0~100)；旧数据为旧口径',
+  `tech_score` decimal(5,2) DEFAULT NULL COMMENT '技术准确度(0~100)',
+  `structure_score` decimal(5,2) DEFAULT NULL COMMENT '表达结构(0~100)',
+  `match_score` decimal(5,2) DEFAULT NULL COMMENT '岗位匹配度(0~100)',
+  `resume_text` text COMMENT '学员粘贴的简历原文(≤8000字)',
+  `report_json` longtext COMMENT 'v2 报告JSON；非空即新报告',
+  `result` text COMMENT '冻结列：仅旧版||拼接答案，S3起不再写入',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `finish_time` datetime DEFAULT NULL COMMENT '报告完成时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_ai_interview_user` (`user_id`),
+  KEY `idx_ai_interview_job` (`job_id`),
+  KEY `idx_ai_interview_user_time` (`user_id`,`create_time`),
+  CONSTRAINT `fk_ai_interview_job` FOREIGN KEY (`job_id`) REFERENCES `job` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_ai_interview_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `chk_ai_interview_score` CHECK (`score` between 0 and 100),
+  CONSTRAINT `chk_ai_interview_tech` CHECK (`tech_score` between 0 and 100),
+  CONSTRAINT `chk_ai_interview_structure` CHECK (`structure_score` between 0 and 100),
+  CONSTRAINT `chk_ai_interview_match` CHECK (`match_score` between 0 and 100),
+  CONSTRAINT `chk_ai_interview_status` CHECK (`status` in (0,1,2))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='AI面试表';
+
+-- ---------------------------------------------------------------------------
+-- 15-b. ai_interview_turn 面试轮次表（依赖 ai_interview，级联删除）
+--       seq 为本会话内序号，从 1 递增；(interview_id, seq) 唯一，是并发防重的最后一道闸
+--       编号写 15-b 而不重排 16/17，是为了让本次改造的 diff 只落在新增段上。
+--       rubric / grade_json 声明为 json，实体用 String 承接：
+--       MySQL 会校验 JSON 合法性，宁可写入时报 3140，也不要让半截 JSON 进库。
+-- ---------------------------------------------------------------------------
+CREATE TABLE `ai_interview_turn` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '轮次ID',
+  `interview_id` bigint unsigned NOT NULL COMMENT '面试ID',
+  `seq` int NOT NULL COMMENT '会话内轮次序号，从1递增',
+  `topic` varchar(20) NOT NULL COMMENT '主题:self_intro/project/tech/match/ask_back',
+  `parent_seq` int DEFAULT NULL COMMENT '追问指向的主问题seq；NULL表示主问题',
+  `question` text NOT NULL COMMENT '题干全文',
+  `rubric` json DEFAULT NULL COMMENT '考察点[{code,point,weight}]，3~4个，weight合计1.0；ask_back为[]',
+  `answer` longtext COMMENT '回答原文；NULL表示未答',
+  `answer_chars` int NOT NULL DEFAULT '0' COMMENT '去空白后的字数',
+  `answer_time` datetime DEFAULT NULL COMMENT '提交时间',
+  `ai_reply` mediumtext COMMENT '仅ask_back：AI依据JD给出的回答',
+  `counted` tinyint NOT NULL DEFAULT '1' COMMENT '1参与评分 0不参与(ask_back恒0)',
+  `voided` tinyint NOT NULL DEFAULT '0' COMMENT '1被“换一题”作废，不进报告',
+  `grade_status` tinyint NOT NULL DEFAULT '0' COMMENT '0未评估 1已评估 2评估失败',
+  `grade_json` json DEFAULT NULL COMMENT '逐点判定与三维分',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '出题落库时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_turn_interview_seq` (`interview_id`,`seq`),
+  KEY `idx_turn_interview_grade` (`interview_id`,`grade_status`),
+  CONSTRAINT `fk_turn_interview` FOREIGN KEY (`interview_id`)
+    REFERENCES `ai_interview` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `chk_turn_seq` CHECK (`seq` > 0),
+  CONSTRAINT `chk_turn_topic` CHECK (`topic` in ('self_intro','project','tech','match','ask_back')),
+  CONSTRAINT `chk_turn_counted` CHECK (`counted` in (0,1)),
+  CONSTRAINT `chk_turn_voided` CHECK (`voided` in (0,1)),
+  CONSTRAINT `chk_turn_grade_status` CHECK (`grade_status` in (0,1,2)),
+  CONSTRAINT `chk_turn_answer_chars` CHECK (`answer_chars` >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='AI面试轮次表';
+
+-- ============================================================================
+-- 以下两张表服务于「智能助教」RAG 检索（S2 引入）
+-- 说明：分块原文存 MySQL（可审计、可重建），向量存 Redis Stack（RediSearch），
+--      两边通过 knowledge_chunk.vector_id 关联。
+-- ============================================================================
+
+-- ---------------------------------------------------------------------------
+-- 16. knowledge_doc 知识文档元数据表
+--     一条记录对应「一份可检索的资料」：课程章节正文、职位描述或上传文档
+-- ---------------------------------------------------------------------------
+CREATE TABLE `knowledge_doc` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '文档ID',
+  `title` varchar(200) NOT NULL COMMENT '文档标题',
+  `content` mediumtext COMMENT '文档正文(Markdown),分块与重建索引的唯一数据源',
+  `source_type` tinyint NOT NULL COMMENT '来源:1课程章节 2职位描述 3上传文档',
+  `course_id` bigint unsigned DEFAULT NULL COMMENT '关联课程ID,可空',
+  `chapter_id` bigint unsigned DEFAULT NULL COMMENT '关联章节ID,可空',
+  `job_id` bigint unsigned DEFAULT NULL COMMENT '关联职位ID,可空(来源为职位描述时填写)',
+  `content_hash` char(64) DEFAULT NULL COMMENT '内容SHA-256,用于判断是否需要重建索引',
+  `chunk_count` int NOT NULL DEFAULT '0' COMMENT '分块数量',
+  `status` tinyint NOT NULL DEFAULT '1' COMMENT '状态:0禁用 1启用',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_knowledge_doc_course` (`course_id`),
+  KEY `idx_knowledge_doc_chapter` (`chapter_id`),
+  KEY `idx_knowledge_doc_job` (`job_id`),
+  KEY `idx_knowledge_doc_source` (`source_type`),
+  KEY `idx_knowledge_doc_hash` (`content_hash`),
+  CONSTRAINT `fk_knowledge_doc_job` FOREIGN KEY (`job_id`) REFERENCES `job` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `chk_knowledge_doc_source_type` CHECK (`source_type` in (1,2,3)),
+  CONSTRAINT `chk_knowledge_doc_status` CHECK (`status` in (0,1))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='知识文档元数据表';
+
+-- ---------------------------------------------------------------------------
+-- 17. knowledge_chunk 知识分块表（依赖 knowledge_doc）
+--     一块对应向量库中的一条向量，chunk_no 从 0 开始
+-- ---------------------------------------------------------------------------
+CREATE TABLE `knowledge_chunk` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '分块ID',
+  `doc_id` bigint unsigned NOT NULL COMMENT '文档ID',
+  `chunk_no` int NOT NULL COMMENT '块序号,从0开始',
+  `content` text NOT NULL COMMENT '块原文',
+  `token_count` int DEFAULT NULL COMMENT '估算token数',
+  `vector_id` varchar(64) DEFAULT NULL COMMENT '向量库中的ID,便于反查',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_doc_chunk` (`doc_id`,`chunk_no`),
+  KEY `idx_doc_id` (`doc_id`),
+  KEY `idx_knowledge_chunk_vector` (`vector_id`),
+  CONSTRAINT `fk_chunk_doc` FOREIGN KEY (`doc_id`) REFERENCES `knowledge_doc` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `chk_knowledge_chunk_no` CHECK (`chunk_no` >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='知识分块表';
+
+-- ============================================================================
+-- Schema 结束：共 18 张表、26 个外键约束、35 个 CHECK 约束
+-- （数字为 information_schema 实测值：tables=18 / FOREIGN KEY=26 / CHECK=35）
+-- 下一步：执行 data.sql 灌入演示数据
+-- ============================================================================
+
+-- ##################  2. 种子数据（原 V2__seed_data）  ##################
+
+-- ============================================================================
+-- 渡口 Ferry · 演示种子数据（Seed Data / DML）
+-- ----------------------------------------------------------------------------
+-- 用途：
+--   在 schema.sql 建表成功后执行，灌入一套完整可演示的业务数据。
+--   覆盖 3 类角色、6 门课程（含 37 个章节）、3 家公司、6 个职位，
+--   以及购物车 / 收藏 / 投递 / 订单 / 学习进度 / 上下架申请 / AI 面试等全链路数据。
+--
+-- 依赖：
+--   MySQL 8.0+，且已执行过 schema.sql。
+--
+-- 执行顺序：
+--   1. schema.sql  —— 建表
+--   2. data.sql    —— 灌入演示数据（本文件）
+--
+-- 执行方式（建议显式指定客户端字符集，避免中文乱码）：
+--   mysql --default-character-set=utf8mb4 -u<user> -p <db_name> < schema.sql
+--   mysql --default-character-set=utf8mb4 -u<user> -p <db_name> < data.sql
+--
+-- 【测试账号】
+--   以下 8 个账号的登录密码统一为（6 位纯数字）：
+--       123456
+--   对应的 BCrypt 密文（cost=10）：
+--       $2a$10$ikA3T1cfDekb5FRIVgVkzOusqC/Bw4YQ4yHD9wO11AoaxPtnCrWQq
+--   ⚠ 该口令与密文仅用于本地演示，正式环境请务必通过后端接口重置密码。
+--
+--   | 用户名     | 角色          | 说明                     |
+--   |-----------|---------------|--------------------------|
+--   | admin     | 2 管理员      | 后台审核、上下架管理      |
+--   | teacher01 | 1 讲师        | 张明远，Java / Python 课 |
+--   | teacher02 | 1 讲师        | 苏晴，前端 / 数据库 / AI |
+--   | company01 | 1 企业        | 李文静，招聘方账号        |
+--   | student01 | 0 学生        | 王思远，主演示账号        |
+--   | student02 | 0 学生        | 陈雨桐                   |
+--   | student03 | 0 学生        | 刘子豪                   |
+--   | student04 | 0 学生        | 赵一诺                   |
+--
+-- 【幂等性说明】
+--   本脚本先按“子表 -> 父表”的顺序清空数据，再按“父表 -> 子表”的顺序写入，
+--   并显式指定主键 ID，因此可重复执行且结果完全一致。
+--   注意：重复执行会覆盖这 15 张表中的全部数据，请勿在生产库执行。
+--
+-- 【时间字段】
+--   全部使用固定时间字面量（不用 NOW()），保证每次执行数据完全一致。
+-- ----------------------------------------------------------------------------
+
+-- 强制客户端按 utf8mb4 解析本文件（原因见 schema.sql 同名注释）。
+SET NAMES utf8mb4;
+
+-- ---------------------------------------------------------------------------
+-- 0. 清空数据：子表 -> 父表（顺序不可调整，否则触发外键约束错误）
+-- ---------------------------------------------------------------------------
+DELETE FROM `ai_interview`;
+DELETE FROM `apply`;
+DELETE FROM `study_record`;
+DELETE FROM `order_item`;
+DELETE FROM `orders`;
+DELETE FROM `job_collect`;
+DELETE FROM `job_apply`;
+DELETE FROM `course_collect`;
+DELETE FROM `cart`;
+DELETE FROM `resume`;
+DELETE FROM `job`;
+DELETE FROM `course_chapter`;
+DELETE FROM `course`;
+DELETE FROM `company`;
+DELETE FROM `user`;
+
+-- ---------------------------------------------------------------------------
+-- 1. user 用户表（8 个账号，密码统一，详见文件头）
+-- ---------------------------------------------------------------------------
+INSERT INTO `user`
+  (`id`, `username`, `password`, `nickname`, `avatar`, `real_name`, `phone`, `email`, `role`, `status`, `last_login_time`, `create_time`, `update_time`)
+VALUES
+  (1, 'admin',     '$2a$10$ikA3T1cfDekb5FRIVgVkzOusqC/Bw4YQ4yHD9wO11AoaxPtnCrWQq', '管理员',   NULL, '系统管理员', '13800000001', 'admin@ferry.local',     2, 1, '2026-01-21 09:00:00', '2026-01-01 09:00:00', '2026-01-21 09:00:00'),
+  (2, 'teacher01', '$2a$10$ikA3T1cfDekb5FRIVgVkzOusqC/Bw4YQ4yHD9wO11AoaxPtnCrWQq', '张明远',   NULL, '张明远',     '13800000002', 'zhangmingyuan@ferry.local', 1, 1, '2026-01-20 10:20:00', '2026-01-02 09:10:00', '2026-01-20 10:20:00'),
+  (3, 'teacher02', '$2a$10$ikA3T1cfDekb5FRIVgVkzOusqC/Bw4YQ4yHD9wO11AoaxPtnCrWQq', '苏晴',     NULL, '苏晴',       '13800000003', 'suqing@ferry.local',        1, 1, '2026-01-20 14:05:00', '2026-01-02 09:30:00', '2026-01-20 14:05:00'),
+  (4, 'company01', '$2a$10$ikA3T1cfDekb5FRIVgVkzOusqC/Bw4YQ4yHD9wO11AoaxPtnCrWQq', '李文静',   NULL, '李文静',     '13800000004', 'liwenjing@ferry.local',     1, 1, '2026-01-19 16:42:00', '2026-01-03 11:00:00', '2026-01-19 16:42:00'),
+  (5, 'student01', '$2a$10$ikA3T1cfDekb5FRIVgVkzOusqC/Bw4YQ4yHD9wO11AoaxPtnCrWQq', '王思远',   NULL, '王思远',     '13800000005', 'wangsiyuan@ferry.local',    0, 1, '2026-01-21 08:30:00', '2026-01-04 10:00:00', '2026-01-21 08:30:00'),
+  (6, 'student02', '$2a$10$ikA3T1cfDekb5FRIVgVkzOusqC/Bw4YQ4yHD9wO11AoaxPtnCrWQq', '陈雨桐',   NULL, '陈雨桐',     '13800000006', 'chenyutong@ferry.local',    0, 1, '2026-01-20 20:10:00', '2026-01-04 10:15:00', '2026-01-20 20:10:00'),
+  (7, 'student03', '$2a$10$ikA3T1cfDekb5FRIVgVkzOusqC/Bw4YQ4yHD9wO11AoaxPtnCrWQq', '刘子豪',   NULL, '刘子豪',     '13800000007', 'liuzihao@ferry.local',      0, 1, '2026-01-18 19:55:00', '2026-01-05 09:45:00', '2026-01-18 19:55:00'),
+  (8, 'student04', '$2a$10$ikA3T1cfDekb5FRIVgVkzOusqC/Bw4YQ4yHD9wO11AoaxPtnCrWQq', '赵一诺',   NULL, '赵一诺',     '13800000008', 'zhaoyinuo@ferry.local',     0, 1, NULL,                  '2026-01-06 15:20:00', '2026-01-06 15:20:00');
+
+-- ---------------------------------------------------------------------------
+-- 2. company 公司表（3 家，供职位模块使用）
+-- ---------------------------------------------------------------------------
+INSERT INTO `company`
+  (`id`, `company_name`, `industry`, `scale`, `address`, `logo`, `create_time`, `update_time`)
+VALUES
+  (1, '星海科技有限公司',     '互联网/电子商务', '500-999人',   '北京市海淀区中关村大街1号',        '/uploads/logo/xinghai.png',  '2026-01-03 11:00:00', '2026-01-03 11:00:00'),
+  (2, '云启数据技术有限公司', '大数据/云计算',   '100-499人',   '杭州市余杭区文一西路969号',        '/uploads/logo/yunqi.png',    '2026-01-03 11:10:00', '2026-01-03 11:10:00'),
+  (3, '智联未来网络科技有限公司', '人工智能',    '1000人以上',  '深圳市南山区科技园南区高新南七道', '/uploads/logo/zhilian.png', '2026-01-03 11:20:00', '2026-01-03 11:20:00'),
+  (4, '北辰金融科技有限公司', '金融科技',        '1000人以上',  '上海市浦东新区张江高科技园区',     '/uploads/logo/beichen.png', '2026-01-03 11:30:00', '2026-01-03 11:30:00'),
+  (5, '青禾在线教育有限公司', '在线教育',        '100-499人',   '成都市高新区天府大道中段',         '/uploads/logo/qinghe.png',  '2026-01-03 11:40:00', '2026-01-03 11:40:00'),
+  (6, '长风智能制造有限公司', '工业互联网',      '500-999人',   '苏州市工业园区星湖街',             '/uploads/logo/changfeng.png','2026-01-03 11:50:00', '2026-01-03 11:50:00'),
+  (7, '南方数智科技有限公司', '互联网/软件',     '500-999人',   '广州市天河区珠江新城华夏路',       '/uploads/logo/nanfang.png', '2026-01-03 12:00:00', '2026-01-03 12:00:00'),
+  (8, '云帆软件技术有限公司', '企业服务',        '100-499人',   '南京市雨花台区软件大道',           '/uploads/logo/yunfan.png',  '2026-01-03 12:10:00', '2026-01-03 12:10:00'),
+  (9, '光谷智联科技有限公司', '物联网',          '100-499人',   '武汉市东湖高新区光谷大道',         '/uploads/logo/guanggu.png', '2026-01-03 12:20:00', '2026-01-03 12:20:00');
+
+-- ---------------------------------------------------------------------------
+-- 3. course 课程表（6 门，覆盖后端 / 前端 / 数据库 / 数据分析 / AI 五个方向）
+--    is_free: 0 免费 1 付费；status: 1 已上架（前台可见）
+-- ---------------------------------------------------------------------------
+INSERT INTO `course`
+  (`id`, `course_name`, `course_type`, `tech_system`, `tech_direction`, `course_level`, `is_free`, `price`, `teacher_id`, `teacher_name`, `cover_image`, `description`, `rating`, `enroll_count`, `list_time`, `status`, `create_time`, `update_time`)
+VALUES
+  (1, 'Java 基础入门', 1, 'Java', '后端',     '初级', 0,   0.00, 2, '张明远', '/uploads/cover/java-basic.png',
+   '从零开始的 Java 入门课：环境搭建、语法基础、面向对象与异常处理，配套课后练习与阶段测验，适合零基础转行同学。',
+   4.8, 1286, '2026-01-08 10:00:00', 1, '2026-01-06 10:00:00', '2026-01-08 10:00:00'),
+  (2, 'Spring Boot 企业级实战', 2, 'Java', '后端', '中级', 1, 199.00, 2, '张明远', '/uploads/cover/springboot.png',
+   '以真实业务项目为主线，讲解 Spring Boot 3 + MyBatis-Plus 的分层架构、统一响应、参数校验、JWT 鉴权与部署上线。',
+   4.9,  842, '2026-01-09 10:00:00', 1, '2026-01-06 10:05:00', '2026-01-09 10:00:00'),
+  (3, 'Vue 3 前端工程化实战', 2, 'Vue', 'Web前端', '中级', 1, 159.00, 3, '苏晴', '/uploads/cover/vue3.png',
+   '组合式 API、组件通信、Vue Router、Pinia 状态管理与 Vite 工程化配置，配套一个完整的中后台项目实战。',
+   4.7,  613, '2026-01-10 10:00:00', 1, '2026-01-06 10:10:00', '2026-01-10 10:00:00'),
+  (4, 'MySQL 数据库设计与优化', 1, 'MySQL', '数据存储', '中级', 1, 129.00, 3, '苏晴', '/uploads/cover/mysql.png',
+   '从范式设计到索引原理，再到慢查询定位与事务锁机制，系统讲解如何写出跑得快的 SQL、设计可扩展的表结构。',
+   4.6,  705, '2026-01-11 10:00:00', 1, '2026-01-06 10:15:00', '2026-01-11 10:00:00'),
+  (5, 'Python 数据分析入门', 2, 'Python', '数据分析', '初级', 0,   0.00, 2, '张明远', '/uploads/cover/python-data.png',
+   'NumPy、Pandas、Matplotlib 三件套快速上手，以电商销售数据为案例完成从清洗、分析到可视化的完整流程。',
+   4.5, 1534, '2026-01-12 10:00:00', 1, '2026-01-06 10:20:00', '2026-01-12 10:00:00'),
+  (6, '大模型应用开发实战', 2, 'AI', '人工智能', '高级', 1, 399.00, 3, '苏晴', '/uploads/cover/llm-app.png',
+   '围绕大模型 API 展开：Prompt 工程、结构化输出、RAG 检索增强、Function Calling 与 Agent 工作流，最后落地一个可用的智能客服。',
+   4.9,  428, '2026-01-13 10:00:00', 1, '2026-01-06 10:25:00', '2026-01-13 10:00:00');
+
+-- ---------------------------------------------------------------------------
+-- 4. course_chapter 课程章节表（6 门课共 37 个章节）
+--    video_url 为演示占位路径，实际视频资源需按部署环境替换
+-- ---------------------------------------------------------------------------
+INSERT INTO `course_chapter`
+  (`id`, `course_id`, `chapter_name`, `video_url`, `duration`, `sort_no`, `create_time`, `update_time`)
+VALUES
+  -- 课程 1：Java 基础入门（6 章）
+  ( 1, 1, '第一章 开发环境搭建与 Hello World', '/uploads/video/c1-ch1.mp4',  900, 1, '2026-01-06 10:00:00', '2026-01-06 10:00:00'),
+  ( 2, 1, '第二章 变量、数据类型与运算符',     '/uploads/video/c1-ch2.mp4', 1200, 2, '2026-01-06 10:00:00', '2026-01-06 10:00:00'),
+  ( 3, 1, '第三章 流程控制与循环',             '/uploads/video/c1-ch3.mp4', 1500, 3, '2026-01-06 10:00:00', '2026-01-06 10:00:00'),
+  ( 4, 1, '第四章 方法与数组',                 '/uploads/video/c1-ch4.mp4', 1350, 4, '2026-01-06 10:00:00', '2026-01-06 10:00:00'),
+  ( 5, 1, '第五章 面向对象基础',               '/uploads/video/c1-ch5.mp4', 1800, 5, '2026-01-06 10:00:00', '2026-01-06 10:00:00'),
+  ( 6, 1, '第六章 异常处理与常用类库',         '/uploads/video/c1-ch6.mp4', 1650, 6, '2026-01-06 10:00:00', '2026-01-06 10:00:00'),
+  -- 课程 2：Spring Boot 企业级实战（7 章）
+  ( 7, 2, '第一章 Spring Boot 项目脚手架',     '/uploads/video/c2-ch1.mp4', 1080, 1, '2026-01-06 10:05:00', '2026-01-06 10:05:00'),
+  ( 8, 2, '第二章 依赖注入与 Bean 生命周期',   '/uploads/video/c2-ch2.mp4', 1500, 2, '2026-01-06 10:05:00', '2026-01-06 10:05:00'),
+  ( 9, 2, '第三章 MyBatis-Plus 数据访问',      '/uploads/video/c2-ch3.mp4', 1800, 3, '2026-01-06 10:05:00', '2026-01-06 10:05:00'),
+  (10, 2, '第四章 RESTful 接口与统一响应',     '/uploads/video/c2-ch4.mp4', 1620, 4, '2026-01-06 10:05:00', '2026-01-06 10:05:00'),
+  (11, 2, '第五章 全局异常处理与参数校验',     '/uploads/video/c2-ch5.mp4', 1380, 5, '2026-01-06 10:05:00', '2026-01-06 10:05:00'),
+  (12, 2, '第六章 JWT 认证与权限拦截',         '/uploads/video/c2-ch6.mp4', 1740, 6, '2026-01-06 10:05:00', '2026-01-06 10:05:00'),
+  (13, 2, '第七章 项目打包与生产部署',         '/uploads/video/c2-ch7.mp4', 1200, 7, '2026-01-06 10:05:00', '2026-01-06 10:05:00'),
+  -- 课程 3：Vue 3 前端工程化实战（6 章）
+  (14, 3, '第一章 Vue 3 与组合式 API',         '/uploads/video/c3-ch1.mp4', 1200, 1, '2026-01-06 10:10:00', '2026-01-06 10:10:00'),
+  (15, 3, '第二章 响应式原理与 ref/reactive',  '/uploads/video/c3-ch2.mp4', 1440, 2, '2026-01-06 10:10:00', '2026-01-06 10:10:00'),
+  (16, 3, '第三章 组件通信与插槽',             '/uploads/video/c3-ch3.mp4', 1560, 3, '2026-01-06 10:10:00', '2026-01-06 10:10:00'),
+  (17, 3, '第四章 Vue Router 路由与守卫',      '/uploads/video/c3-ch4.mp4', 1380, 4, '2026-01-06 10:10:00', '2026-01-06 10:10:00'),
+  (18, 3, '第五章 Pinia 状态管理',             '/uploads/video/c3-ch5.mp4', 1260, 5, '2026-01-06 10:10:00', '2026-01-06 10:10:00'),
+  (19, 3, '第六章 Vite 构建与性能优化',        '/uploads/video/c3-ch6.mp4', 1140, 6, '2026-01-06 10:10:00', '2026-01-06 10:10:00'),
+  -- 课程 4：MySQL 数据库设计与优化（5 章）
+  (20, 4, '第一章 关系模型与范式设计',         '/uploads/video/c4-ch1.mp4', 1080, 1, '2026-01-06 10:15:00', '2026-01-06 10:15:00'),
+  (21, 4, '第二章 索引原理与执行计划',         '/uploads/video/c4-ch2.mp4', 1680, 2, '2026-01-06 10:15:00', '2026-01-06 10:15:00'),
+  (22, 4, '第三章 慢查询定位与 SQL 优化',      '/uploads/video/c4-ch3.mp4', 1800, 3, '2026-01-06 10:15:00', '2026-01-06 10:15:00'),
+  (23, 4, '第四章 事务、锁与隔离级别',         '/uploads/video/c4-ch4.mp4', 1620, 4, '2026-01-06 10:15:00', '2026-01-06 10:15:00'),
+  (24, 4, '第五章 分库分表与读写分离',         '/uploads/video/c4-ch5.mp4', 1440, 5, '2026-01-06 10:15:00', '2026-01-06 10:15:00'),
+  -- 课程 5：Python 数据分析入门（6 章）
+  (25, 5, '第一章 Python 环境与语法速览',      '/uploads/video/c5-ch1.mp4',  960, 1, '2026-01-06 10:20:00', '2026-01-06 10:20:00'),
+  (26, 5, '第二章 NumPy 数组与向量化运算',     '/uploads/video/c5-ch2.mp4', 1380, 2, '2026-01-06 10:20:00', '2026-01-06 10:20:00'),
+  (27, 5, '第三章 Pandas 数据清洗',            '/uploads/video/c5-ch3.mp4', 1620, 3, '2026-01-06 10:20:00', '2026-01-06 10:20:00'),
+  (28, 5, '第四章 数据可视化与 Matplotlib',    '/uploads/video/c5-ch4.mp4', 1260, 4, '2026-01-06 10:20:00', '2026-01-06 10:20:00'),
+  (29, 5, '第五章 统计分析实战',               '/uploads/video/c5-ch5.mp4', 1500, 5, '2026-01-06 10:20:00', '2026-01-06 10:20:00'),
+  (30, 5, '第六章 综合案例：电商数据分析',     '/uploads/video/c5-ch6.mp4', 1800, 6, '2026-01-06 10:20:00', '2026-01-06 10:20:00'),
+  -- 课程 6：大模型应用开发实战（7 章）
+  (31, 6, '第一章 大模型技术全景与选型',       '/uploads/video/c6-ch1.mp4', 1200, 1, '2026-01-06 10:25:00', '2026-01-06 10:25:00'),
+  (32, 6, '第二章 Prompt 工程与结构化输出',    '/uploads/video/c6-ch2.mp4', 1560, 2, '2026-01-06 10:25:00', '2026-01-06 10:25:00'),
+  (33, 6, '第三章 向量数据库与 RAG 检索',      '/uploads/video/c6-ch3.mp4', 1800, 3, '2026-01-06 10:25:00', '2026-01-06 10:25:00'),
+  (34, 6, '第四章 Function Calling 与工具编排','/uploads/video/c6-ch4.mp4', 1680, 4, '2026-01-06 10:25:00', '2026-01-06 10:25:00'),
+  (35, 6, '第五章 智能体（Agent）工作流',      '/uploads/video/c6-ch5.mp4', 1740, 5, '2026-01-06 10:25:00', '2026-01-06 10:25:00'),
+  (36, 6, '第六章 模型微调与效果评估',         '/uploads/video/c6-ch6.mp4', 1620, 6, '2026-01-06 10:25:00', '2026-01-06 10:25:00'),
+  (37, 6, '第七章 生产部署、成本与安全',       '/uploads/video/c6-ch7.mp4', 1380, 7, '2026-01-06 10:25:00', '2026-01-06 10:25:00');
+
+-- ---------------------------------------------------------------------------
+-- 5. job 职位表（9 家公司共 50 个职位，覆盖后端 / 前端 / 移动端 / 测试 / 运维 / 数据 / 算法 / AI / 产品 / 设计 / 运营）
+--    S2-C 起这张表同时是「岗位咨询」RAG 的语料来源（source_type=2）
+-- ---------------------------------------------------------------------------
+INSERT INTO `job`
+  (`id`, `job_name`, `company_id`, `company_name`, `job_category`, `salary_min`, `salary_max`, `city`, `education`, `experience`, `description`, `apply_count`, `collect_count`, `list_time`, `status`, `create_time`, `update_time`)
+VALUES
+  (1, 'Java 后端开发工程师', 1, '星海科技有限公司', '后端开发', 15000.00, 25000.00, '北京', '本科', '3-5年',
+   '岗位职责：\n1. 负责交易核心链路的服务设计与开发；\n2. 参与系统性能优化与稳定性治理；\n3. 与产品、前端协作完成需求交付。\n任职要求：\n1. 熟悉 Java 基础与 JVM 内存模型；\n2. 熟练使用 Spring Boot、MyBatis-Plus；\n3. 熟悉 MySQL 索引优化与 Redis 缓存。',
+   42, 18, '2026-01-10 09:00:00', 1, '2026-01-04 11:00:00', '2026-01-10 09:00:00'),
+  (2, '前端开发工程师（Vue）', 1, '星海科技有限公司', '前端开发', 12000.00, 20000.00, '北京', '本科', '1-3年',
+   '岗位职责：\n1. 负责中后台管理系统的前端开发；\n2. 参与组件库沉淀与前端工程化建设。\n任职要求：\n1. 熟练掌握 Vue 3 与组合式 API；\n2. 熟悉 Vite、Pinia、Vue Router；\n3. 有性能优化经验者优先。',
+   31, 12, '2026-01-11 09:00:00', 1, '2026-01-04 11:10:00', '2026-01-11 09:00:00'),
+  (3, '数据库工程师', 2, '云启数据技术有限公司', '数据存储', 18000.00, 30000.00, '杭州', '本科', '3-5年',
+   '岗位职责：\n1. 负责 MySQL 集群的架构设计与容量规划；\n2. 负责慢查询治理、备份恢复与故障演练。\n任职要求：\n1. 精通索引原理与执行计划分析；\n2. 熟悉主从复制、分库分表方案。',
+   26,  9, '2026-01-12 09:00:00', 1, '2026-01-04 11:20:00', '2026-01-12 09:00:00'),
+  (4, '大数据开发工程师', 2, '云启数据技术有限公司', '大数据', 20000.00, 35000.00, '杭州', '本科', '3-5年',
+   '岗位职责：\n1. 负责离线数仓分层建模与 ETL 开发；\n2. 支撑业务方的数据需求与指标口径统一。\n任职要求：\n1. 熟悉 Spark / Flink 之一；\n2. 熟悉 Hive、Kafka 与调度系统。',
+   38, 15, '2026-01-13 09:00:00', 1, '2026-01-04 11:30:00', '2026-01-13 09:00:00'),
+  (5, '算法工程师（大模型方向）', 3, '智联未来网络科技有限公司', '算法', 30000.00, 50000.00, '深圳', '硕士', '3-5年',
+   '岗位职责：\n1. 负责大模型在垂直业务场景的落地与效果调优；\n2. 负责 RAG 检索增强与 Agent 工作流设计。\n任职要求：\n1. 扎实的机器学习与 NLP 基础；\n2. 有大模型微调或评测经验者优先。',
+   57, 24, '2026-01-14 09:00:00', 1, '2026-01-04 11:40:00', '2026-01-14 09:00:00'),
+  (6, 'AI 应用开发工程师', 3, '智联未来网络科技有限公司', '人工智能', 25000.00, 40000.00, '深圳', '本科', '1-3年',
+   '岗位职责：\n1. 负责大模型应用的后端服务开发；\n2. 对接模型 API，完成 Prompt 调优与工具编排。\n任职要求：\n1. 熟悉 Python 或 Java 后端开发；\n2. 了解向量数据库与 RAG 架构。',
+   33, 21, '2026-01-15 09:00:00', 1, '2026-01-04 11:50:00', '2026-01-15 09:00:00'),
+  (7, '测试开发工程师', 1, '星海科技有限公司', '测试', 15000.00, 22000.00, '北京', '本科', '1-3年',
+   '岗位职责：\n1. 负责核心交易链路的接口测试与回归测试；\n2. 搭建自动化测试框架，维护持续集成流水线。\n任职要求：\n1. 熟悉 Java 或 Python；\n2. 熟悉 pytest / JUnit 与接口测试；\n3. 了解 JMeter 压测与性能基线。',
+   19, 11, '2026-01-16 09:00:00', 1, '2026-01-05 10:00:00', '2026-01-16 09:00:00'),
+  (8, '运维开发工程师（SRE）', 2, '云启数据技术有限公司', '运维', 18000.00, 28000.00, '杭州', '本科', '3-5年',
+   '岗位职责：\n1. 负责容器化平台与监控告警体系建设；\n2. 参与故障复盘、容量规划与应急预案。\n任职要求：\n1. 熟悉 Docker 与 Kubernetes；\n2. 熟悉 Prometheus、Grafana；\n3. 会 Shell 或 Go 编写运维工具。',
+   23, 14, '2026-01-16 10:00:00', 1, '2026-01-05 10:10:00', '2026-01-16 10:00:00'),
+  (9, '数据分析师', 5, '青禾在线教育有限公司', '数据分析', 12000.00, 18000.00, '成都', '本科', '1-3年',
+   '岗位职责：\n1. 负责课程转化率与留存指标体系；\n2. 输出周期性经营分析报告，支撑教学决策。\n任职要求：\n1. 熟练使用 SQL 与 Excel；\n2. 熟悉 Pandas、Matplotlib；\n3. 有 A/B 实验设计经验者优先。',
+   27, 16, '2026-01-17 09:00:00', 1, '2026-01-05 10:20:00', '2026-01-17 09:00:00'),
+  (10, '产品经理（教育方向）', 5, '青禾在线教育有限公司', '产品', 15000.00, 25000.00, '成都', '本科', '3-5年',
+   '岗位职责：\n1. 负责学习路径与练习模块的产品规划；\n2. 撰写 PRD，推动设计、研发与上线。\n任职要求：\n1. 有教育或内容类产品经验；\n2. 熟悉需求分析与数据驱动决策；\n3. 能独立完成竞品调研。',
+   31, 18, '2026-01-17 10:00:00', 1, '2026-01-05 10:30:00', '2026-01-17 10:00:00'),
+  (11, '前端开发工程师（小程序）', 6, '长风智能制造有限公司', '前端开发', 11000.00, 18000.00, '苏州', '本科', '1-3年',
+   '岗位职责：\n1. 负责设备巡检小程序开发与迭代；\n2. 对接工业数据看板与实时告警。\n任职要求：\n1. 熟悉 Vue 3 或原生小程序；\n2. 熟悉 ECharts 可视化；\n3. 了解 WebSocket 实时数据推送。',
+   16, 9, '2026-01-18 09:00:00', 1, '2026-01-06 09:00:00', '2026-01-18 09:00:00'),
+  (12, '计算机视觉算法工程师', 6, '长风智能制造有限公司', '算法', 25000.00, 40000.00, '苏州', '硕士', '3-5年',
+   '岗位职责：\n1. 负责工业质检场景的图像缺陷检测；\n2. 优化模型推理性能与误检率。\n任职要求：\n1. 熟悉 PyTorch 与目标检测算法；\n2. 有边缘设备部署经验者优先。',
+   21, 13, '2026-01-18 10:00:00', 1, '2026-01-06 09:10:00', '2026-01-18 10:00:00'),
+  (13, 'Java 后端开发工程师（应届）', 4, '北辰金融科技有限公司', '后端开发', 10000.00, 15000.00, '上海', '本科', '应届',
+   '岗位职责：\n1. 参与支付清结算系统的模块开发；\n2. 编写单元测试与接口文档。\n任职要求：\n1. 掌握 Java 基础与 Spring Boot；\n2. 熟悉 MySQL 与基本 SQL 优化；\n3. 有实习或项目经历者优先。',
+   64, 29, '2026-01-19 09:00:00', 1, '2026-01-06 09:20:00', '2026-01-19 09:00:00'),
+  (14, '数据仓库工程师', 4, '北辰金融科技有限公司', '大数据', 20000.00, 32000.00, '上海', '本科', '3-5年',
+   '岗位职责：\n1. 负责金融指标口径与数仓分层建模；\n2. 支撑监管报送与经营分析数据。\n任职要求：\n1. 熟悉 Hive 或 Spark；\n2. 熟悉维度建模方法论；\n3. 了解数据治理与元数据管理。',
+   18, 10, '2026-01-19 10:00:00', 1, '2026-01-06 09:30:00', '2026-01-19 10:00:00'),
+  (15, '风控算法工程师', 4, '北辰金融科技有限公司', '算法', 28000.00, 45000.00, '上海', '硕士', '3-5年',
+   '岗位职责：\n1. 负责反欺诈与信用评分模型建设；\n2. 参与特征平台与模型监控。\n任职要求：\n1. 熟悉机器学习与特征工程；\n2. 有金融风控或评分卡经验者优先。',
+   25, 17, '2026-01-20 09:00:00', 1, '2026-01-07 09:00:00', '2026-01-20 09:00:00'),
+  (16, '全栈开发工程师', 5, '青禾在线教育有限公司', '全栈', 16000.00, 26000.00, '成都', '本科', '3-5年',
+   '岗位职责：\n1. 独立负责教学工具从后端到前端的实现；\n2. 参与技术选型与代码评审。\n任职要求：\n1. 熟悉 Java 或 Node.js，并能写 Vue；\n2. 熟悉 MySQL 与 Redis。',
+   14, 8, '2026-01-20 10:00:00', 1, '2026-01-07 09:10:00', '2026-01-20 10:00:00'),
+  (17, '测试工程师（功能）', 2, '云启数据技术有限公司', '测试', 9000.00, 14000.00, '杭州', '大专', '1-3年',
+   '岗位职责：\n1. 编写测试用例并执行回归测试；\n2. 跟踪缺陷闭环，输出测试报告。\n任职要求：\n1. 熟悉测试流程与用例设计方法；\n2. 会使用 Postman、JMeter 等工具。',
+   22, 12, '2026-01-21 09:00:00', 1, '2026-01-07 09:20:00', '2026-01-21 09:00:00'),
+  (18, 'Java 架构师', 1, '星海科技有限公司', '后端开发', 35000.00, 55000.00, '北京', '本科', '5-10年',
+   '岗位职责：\n1. 负责交易系统的架构演进与技术选型；\n2. 主导技术方案评审与稳定性治理。\n任职要求：\n1. 精通分布式系统与高并发设计；\n2. 有团队技术管理经验。',
+   12, 26, '2026-01-21 10:00:00', 1, '2026-01-07 09:30:00', '2026-01-21 10:00:00'),
+  (19, 'AI 产品经理', 3, '智联未来网络科技有限公司', '产品', 20000.00, 35000.00, '深圳', '本科', '1-3年',
+   '岗位职责：\n1. 负责大模型应用的需求定义与效果评估；\n2. 设计 Prompt 方案与评测集。\n任职要求：\n1. 理解 RAG 与 Agent 的基本概念；\n2. 具备数据分析与文档能力。',
+   29, 20, '2026-01-22 09:00:00', 1, '2026-01-08 09:00:00', '2026-01-22 09:00:00'),
+  (20, '嵌入式软件工程师', 6, '长风智能制造有限公司', '嵌入式', 14000.00, 24000.00, '苏州', '本科', '3-5年',
+   '岗位职责：\n1. 负责设备端数据采集程序开发；\n2. 对接 Modbus、OPC UA 等工业协议。\n任职要求：\n1. 熟悉 C/C++；\n2. 熟悉 Linux 与串口通信。',
+   13, 7, '2026-01-22 10:00:00', 1, '2026-01-08 09:10:00', '2026-01-22 10:00:00'),
+  (21, '课程内容运营', 5, '青禾在线教育有限公司', '运营', 8000.00, 13000.00, '成都', '本科', '应届',
+   '岗位职责：\n1. 负责课程选题策划与讲师对接；\n2. 维护课程资料与学习路径。\n任职要求：\n1. 文字表达与沟通能力强；\n2. 对编程教育有长期兴趣。',
+   35, 19, '2026-01-23 09:00:00', 1, '2026-01-08 09:20:00', '2026-01-23 09:00:00'),
+  (22, '数据库管理员（DBA）', 2, '云启数据技术有限公司', '数据存储', 16000.00, 26000.00, '杭州', '本科', '3-5年',
+   '岗位职责：\n1. 负责 MySQL、Redis 的日常运维与巡检；\n2. 处理慢查询、容量与备份恢复。\n任职要求：\n1. 熟悉主从复制与备份恢复；\n2. 了解分库分表方案。',
+   17, 11, '2026-01-23 10:00:00', 1, '2026-01-08 09:30:00', '2026-01-23 10:00:00'),
+  (23, '前端架构师', 3, '智联未来网络科技有限公司', '前端开发', 30000.00, 45000.00, '深圳', '本科', '5-10年',
+   '岗位职责：\n1. 负责前端技术体系与组件库建设；\n2. 推动性能优化与工程化落地。\n任职要求：\n1. 精通 Vue 或 React 之一；\n2. 有大型中后台架构经验。',
+   11, 23, '2026-01-24 09:00:00', 1, '2026-01-09 09:00:00', '2026-01-24 09:00:00'),
+  (24, '大模型应用开发实习生', 3, '智联未来网络科技有限公司', '人工智能', 4000.00, 6000.00, '深圳', '本科', '应届',
+   '岗位职责：\n1. 协助搭建 RAG 问答演示系统；\n2. 整理评测数据并输出实验记录。\n任职要求：\n1. 会 Python；\n2. 了解向量检索与 Prompt 基础；\n3. 每周到岗 4 天以上。',
+   48, 25, '2026-01-24 10:00:00', 1, '2026-01-09 09:10:00', '2026-01-24 10:00:00'),
+  (25, 'Go 后端开发工程师', 7, '南方数智科技有限公司', '后端开发', 18000.00, 30000.00, '广州', '本科', '3-5年',
+   '岗位职责：\n1. 负责网关与消息推送服务的开发；\n2. 参与高并发场景的性能调优。\n任职要求：\n1. 熟悉 Go 并发模型与常用框架；\n2. 熟悉 MySQL、Redis、Kafka。',
+   24, 15, '2026-01-25 09:00:00', 1, '2026-01-10 09:00:00', '2026-01-25 09:00:00'),
+  (26, 'Python 后端开发工程师', 8, '云帆软件技术有限公司', '后端开发', 15000.00, 25000.00, '南京', '本科', '1-3年',
+   '岗位职责：\n1. 负责 SaaS 平台接口开发；\n2. 编写数据同步与定时任务。\n任职要求：\n1. 熟悉 Python 与 Django / FastAPI；\n2. 熟悉 PostgreSQL；\n3. 了解 Celery 与消息队列。',
+   19, 8, '2026-01-25 10:00:00', 1, '2026-01-10 09:10:00', '2026-01-25 10:00:00'),
+  (27, '.NET 开发工程师', 8, '云帆软件技术有限公司', '后端开发', 13000.00, 22000.00, '南京', '本科', '3-5年',
+   '岗位职责：\n1. 负责企业客户端系统开发与维护；\n2. 对接第三方支付与短信服务。\n任职要求：\n1. 熟悉 C# 与 .NET Core；\n2. 熟悉 SQL Server 与存储过程。',
+   13, 6, '2026-01-25 11:00:00', 1, '2026-01-10 09:20:00', '2026-01-25 11:00:00'),
+  (28, 'React 前端开发工程师', 7, '南方数智科技有限公司', '前端开发', 16000.00, 28000.00, '广州', '本科', '3-5年',
+   '岗位职责：\n1. 负责数据看板与可视化大屏；\n2. 参与前端组件库建设。\n任职要求：\n1. 精通 React 与 TypeScript；\n2. 熟悉 ECharts 或 D3；\n3. 有性能优化经验者优先。',
+   27, 14, '2026-01-26 09:00:00', 1, '2026-01-11 09:00:00', '2026-01-26 09:00:00'),
+  (29, 'Android 开发工程师', 9, '光谷智联科技有限公司', '移动开发', 15000.00, 26000.00, '武汉', '本科', '3-5年',
+   '岗位职责：\n1. 负责设备管理 App 开发与迭代；\n2. 优化弱网环境下的数据同步。\n任职要求：\n1. 熟悉 Kotlin 与 Jetpack；\n2. 了解蓝牙 / BLE 通信。',
+   16, 9, '2026-01-26 10:00:00', 1, '2026-01-11 09:10:00', '2026-01-26 10:00:00'),
+  (30, 'iOS 开发工程师', 9, '光谷智联科技有限公司', '移动开发', 18000.00, 30000.00, '武汉', '本科', '3-5年',
+   '岗位职责：\n1. 负责 iOS 端功能开发与版本上架；\n2. 参与组件化与模块解耦改造。\n任职要求：\n1. 熟悉 Swift 与 UIKit / SwiftUI；\n2. 熟悉性能与内存调优。',
+   12, 7, '2026-01-26 11:00:00', 1, '2026-01-11 09:20:00', '2026-01-26 11:00:00'),
+  (31, '自动化测试工程师', 7, '南方数智科技有限公司', '测试', 14000.00, 22000.00, '广州', '本科', '1-3年',
+   '岗位职责：\n1. 搭建 UI 与接口自动化框架；\n2. 维护回归用例集并接入 CI。\n任职要求：\n1. 熟悉 Python 或 Java；\n2. 熟悉 Selenium、Playwright；\n3. 了解 Jenkins / GitLab CI。',
+   21, 11, '2026-01-27 09:00:00', 1, '2026-01-12 09:00:00', '2026-01-27 09:00:00'),
+  (32, '性能测试工程师', 8, '云帆软件技术有限公司', '测试', 16000.00, 25000.00, '南京', '本科', '3-5年',
+   '岗位职责：\n1. 负责核心链路压测方案与性能基线；\n2. 定位瓶颈并推动优化。\n任职要求：\n1. 熟悉 JMeter 或 Locust；\n2. 会看 GC 日志与火焰图；\n3. 熟悉 Linux 性能工具。',
+   15, 8, '2026-01-27 10:00:00', 1, '2026-01-12 09:10:00', '2026-01-27 10:00:00'),
+  (33, '云原生运维工程师', 7, '南方数智科技有限公司', '运维', 20000.00, 32000.00, '广州', '本科', '3-5年',
+   '岗位职责：\n1. 负责 Kubernetes 集群与发布流水线；\n2. 建设日志、指标、链路可观测体系。\n任职要求：\n1. 熟悉 Helm 与容器网络；\n2. 熟悉 Prometheus / Loki；\n3. 会 Go 或 Python 写工具。',
+   18, 12, '2026-01-27 11:00:00', 1, '2026-01-12 09:20:00', '2026-01-27 11:00:00'),
+  (34, '网络运维工程师', 9, '光谷智联科技有限公司', '运维', 10000.00, 16000.00, '武汉', '大专', '1-3年',
+   '岗位职责：\n1. 负责机房网络与 VPN 维护；\n2. 处理网络故障与安全策略配置。\n任职要求：\n1. 熟悉 TCP/IP 与路由交换；\n2. 有 HCIA / CCNA 认证者优先。',
+   11, 5, '2026-01-28 09:00:00', 1, '2026-01-13 09:00:00', '2026-01-28 09:00:00'),
+  (35, '数据开发工程师', 1, '星海科技有限公司', '大数据', 18000.00, 30000.00, '北京', '本科', '3-5年',
+   '岗位职责：\n1. 负责实时与离线数据链路开发；\n2. 保障数据质量与产出时效。\n任职要求：\n1. 熟悉 Flink 或 Spark；\n2. 熟悉 Kafka 与数仓分层。',
+   22, 13, '2026-01-28 10:00:00', 1, '2026-01-13 09:10:00', '2026-01-28 10:00:00'),
+  (36, 'BI 数据分析师', 5, '青禾在线教育有限公司', '数据分析', 11000.00, 18000.00, '成都', '本科', '1-3年',
+   '岗位职责：\n1. 搭建经营看板与指标体系；\n2. 支持业务方专题分析需求。\n任职要求：\n1. 熟练 SQL 与 BI 工具；\n2. 熟悉 Tableau 或 PowerBI。',
+   26, 15, '2026-01-28 11:00:00', 1, '2026-01-13 09:20:00', '2026-01-28 11:00:00'),
+  (37, '数据治理专家', 4, '北辰金融科技有限公司', '数据治理', 25000.00, 40000.00, '上海', '本科', '5-10年',
+   '岗位职责：\n1. 制定元数据与数据质量标准；\n2. 推动数据资产目录落地。\n任职要求：\n1. 有金融或大型企业数据治理经验；\n2. 熟悉数据血缘与质量工具。',
+   9, 11, '2026-01-29 09:00:00', 1, '2026-01-14 09:00:00', '2026-01-29 09:00:00'),
+  (38, 'NLP 算法工程师', 3, '智联未来网络科技有限公司', '算法', 30000.00, 50000.00, '深圳', '硕士', '3-5年',
+   '岗位职责：\n1. 负责文本分类与信息抽取模型；\n2. 跟进大模型微调与效果评测。\n任职要求：\n1. 熟悉 Transformer 与 PyTorch；\n2. 有 NLP 项目落地经验。',
+   31, 19, '2026-01-29 10:00:00', 1, '2026-01-14 09:10:00', '2026-01-29 10:00:00'),
+  (39, '推荐算法工程师', 7, '南方数智科技有限公司', '算法', 28000.00, 45000.00, '广州', '硕士', '3-5年',
+   '岗位职责：\n1. 负责召回与排序模型迭代；\n2. 设计 A/B 实验并评估业务收益。\n任职要求：\n1. 熟悉推荐系统全链路；\n2. 熟悉 TensorFlow 或 PyTorch。',
+   23, 16, '2026-01-29 11:00:00', 1, '2026-01-14 09:20:00', '2026-01-29 11:00:00'),
+  (40, '语音识别算法工程师', 2, '云启数据技术有限公司', '算法', 26000.00, 42000.00, '杭州', '硕士', '3-5年',
+   '岗位职责：\n1. 负责 ASR 模型训练与优化；\n2. 推进端侧部署与推理加速。\n任职要求：\n1. 熟悉 Kaldi、Whisper 等方案；\n2. 有语音相关项目经验。',
+   14, 10, '2026-01-30 09:00:00', 1, '2026-01-15 09:00:00', '2026-01-30 09:00:00'),
+  (41, 'RAG 应用工程师', 3, '智联未来网络科技有限公司', '人工智能', 22000.00, 38000.00, '深圳', '本科', '1-3年',
+   '岗位职责：\n1. 负责知识库检索链路与效果调优；\n2. 建设检索评测集与指标看板。\n任职要求：\n1. 熟悉向量检索与重排模型；\n2. 熟悉 Python；\n3. 了解 Prompt 工程。',
+   36, 22, '2026-01-30 10:00:00', 1, '2026-01-15 09:10:00', '2026-01-30 10:00:00'),
+  (42, 'AI Agent 开发工程师', 3, '智联未来网络科技有限公司', '人工智能', 25000.00, 40000.00, '深圳', '本科', '3-5年',
+   '岗位职责：\n1. 负责多工具编排的 Agent 工作流；\n2. 设计失败重试与兜底策略。\n任职要求：\n1. 有 Function Calling 实战经验；\n2. 熟悉异步编程与任务队列。',
+   29, 18, '2026-01-30 11:00:00', 1, '2026-01-15 09:20:00', '2026-01-30 11:00:00'),
+  (43, '提示词工程师', 6, '长风智能制造有限公司', '人工智能', 15000.00, 25000.00, '苏州', '本科', '1-3年',
+   '岗位职责：\n1. 负责业务场景的 Prompt 设计与调优；\n2. 维护提示词版本与评测结果。\n任职要求：\n1. 有 LLM 应用经验；\n2. 文字表达严谨；\n3. 会写评测脚本。',
+   17, 12, '2026-01-31 09:00:00', 1, '2026-01-16 09:00:00', '2026-01-31 09:00:00'),
+  (44, 'B 端产品经理', 8, '云帆软件技术有限公司', '产品', 18000.00, 30000.00, '南京', '本科', '3-5年',
+   '岗位职责：\n1. 负责企业协同产品的需求与迭代；\n2. 输出 PRD 并跟进研发上线。\n任职要求：\n1. 有 B 端产品经验；\n2. 熟悉原型与业务流程设计。',
+   20, 13, '2026-01-31 10:00:00', 1, '2026-01-16 09:10:00', '2026-01-31 10:00:00'),
+  (45, '数据产品经理', 2, '云启数据技术有限公司', '产品', 20000.00, 35000.00, '杭州', '本科', '3-5年',
+   '岗位职责：\n1. 负责数据看板与指标平台规划；\n2. 定义指标口径与权限模型。\n任职要求：\n1. 熟悉 SQL 与指标体系；\n2. 有数据产品落地经验。',
+   18, 14, '2026-01-31 11:00:00', 1, '2026-01-16 09:20:00', '2026-01-31 11:00:00'),
+  (46, 'UI/UX 设计师', 5, '青禾在线教育有限公司', '设计', 12000.00, 20000.00, '成都', '本科', '1-3年',
+   '岗位职责：\n1. 负责 Web 与移动端界面设计；\n2. 维护设计规范与组件库。\n任职要求：\n1. 熟练使用 Figma；\n2. 有 B 端或教育产品设计经验。',
+   25, 17, '2026-02-01 09:00:00', 1, '2026-01-17 09:00:00', '2026-02-01 09:00:00'),
+  (47, '用户运营专员', 1, '星海科技有限公司', '运营', 9000.00, 14000.00, '北京', '本科', '1-3年',
+   '岗位职责：\n1. 负责用户分层与促活活动；\n2. 分析留存与转化数据。\n任职要求：\n1. 有用户运营经验；\n2. 数据敏感，会 SQL 者优先。',
+   33, 21, '2026-02-01 10:00:00', 1, '2026-01-17 09:10:00', '2026-02-01 10:00:00'),
+  (48, '技术支持工程师', 9, '光谷智联科技有限公司', '技术支持', 8000.00, 13000.00, '武汉', '大专', '应届',
+   '岗位职责：\n1. 负责客户问题受理与远程排查；\n2. 沉淀常见问题知识库。\n任职要求：\n1. 熟悉 Linux 基础命令；\n2. 沟通耐心，能接受轮值。',
+   28, 14, '2026-02-01 11:00:00', 1, '2026-01-17 09:20:00', '2026-02-01 11:00:00'),
+  (49, '实施交付顾问', 8, '云帆软件技术有限公司', '实施', 12000.00, 18000.00, '南京', '本科', '1-3年',
+   '岗位职责：\n1. 负责客户现场部署与培训；\n2. 收集需求并反馈给产品团队。\n任职要求：\n1. 熟悉数据库基础操作；\n2. 能适应短期出差。',
+   15, 9, '2026-02-02 09:00:00', 1, '2026-01-18 09:00:00', '2026-02-02 09:00:00'),
+  (50, '售前解决方案工程师', 4, '北辰金融科技有限公司', '售前', 20000.00, 32000.00, '上海', '本科', '3-5年',
+   '岗位职责：\n1. 负责金融行业方案设计与投标支持；\n2. 配合销售完成技术交流。\n任职要求：\n1. 有金融科技售前经验；\n2. 表达与文档能力强。',
+   12, 10, '2026-02-02 10:00:00', 1, '2026-01-18 09:10:00', '2026-02-02 10:00:00');
+
+-- ---------------------------------------------------------------------------
+-- 6. resume 简历表（3 份，文件为演示占位路径）
+-- ---------------------------------------------------------------------------
+INSERT INTO `resume`
+  (`id`, `user_id`, `file_name`, `file_url`, `create_time`)
+VALUES
+  (1, 5, '王思远-Java开发工程师.pdf', '/uploads/demo/resume-wangsiyuan.pdf', '2026-01-14 21:10:00'),
+  (2, 6, '陈雨桐-前端开发工程师.pdf', '/uploads/demo/resume-chenyutong.pdf', '2026-01-15 10:05:00'),
+  (3, 7, '刘子豪-大数据开发工程师.pdf', '/uploads/demo/resume-liuzihao.pdf',  '2026-01-16 09:30:00');
+
+-- ---------------------------------------------------------------------------
+-- 7. cart 购物车表（student01 两门课，student02 一门课）
+-- ---------------------------------------------------------------------------
+INSERT INTO `cart`
+  (`id`, `user_id`, `course_id`, `quantity`, `checked`, `create_time`)
+VALUES
+  (1, 5, 2, 1, 1, '2026-01-15 10:00:00'),
+  (2, 5, 4, 1, 0, '2026-01-17 09:20:00'),
+  (3, 6, 6, 1, 1, '2026-01-16 20:40:00');
+
+-- ---------------------------------------------------------------------------
+-- 8. course_collect 课程收藏表
+-- ---------------------------------------------------------------------------
+INSERT INTO `course_collect`
+  (`id`, `user_id`, `course_id`, `create_time`)
+VALUES
+  (1, 5, 1, '2026-01-10 19:00:00'),
+  (2, 5, 6, '2026-01-14 20:30:00'),
+  (3, 6, 3, '2026-01-12 21:15:00'),
+  (4, 7, 2, '2026-01-13 08:45:00');
+
+-- ---------------------------------------------------------------------------
+-- 9. job_apply 职位投递表（status: 0已投递 1已查看 2面试邀请 3已录用 4已拒绝）
+-- ---------------------------------------------------------------------------
+INSERT INTO `job_apply`
+  (`id`, `user_id`, `job_id`, `resume_id`, `status`, `apply_time`)
+VALUES
+  (1, 5, 1, 1, 2, '2026-01-15 09:40:00'),
+  (2, 5, 6, 1, 0, '2026-01-16 09:12:00'),
+  (3, 6, 2, 2, 1, '2026-01-16 10:20:00'),
+  (4, 7, 4, 3, 0, '2026-01-17 11:05:00'),
+  (5, 6, 6, 2, 4, '2026-01-18 14:30:00');
+
+-- ---------------------------------------------------------------------------
+-- 10. job_collect 职位收藏表
+-- ---------------------------------------------------------------------------
+INSERT INTO `job_collect`
+  (`id`, `user_id`, `job_id`, `create_time`)
+VALUES
+  (1, 5, 6, '2026-01-14 21:00:00'),
+  (2, 6, 2, '2026-01-13 09:30:00'),
+  (3, 7, 1, '2026-01-12 20:00:00');
+
+-- ---------------------------------------------------------------------------
+-- 11. orders 订单表（status: 0待支付 1已支付 2已取消 3已退款）
+-- ---------------------------------------------------------------------------
+INSERT INTO `orders`
+  (`id`, `order_no`, `user_id`, `total_amount`, `status`, `pay_time`, `create_time`, `update_time`)
+VALUES
+  (1, 'ORD20260115100000001', 5, 199.00, 1, '2026-01-15 10:05:00', '2026-01-15 10:02:00', '2026-01-15 10:05:00'),
+  (2, 'ORD20260116110000002', 6, 159.00, 0, NULL,                  '2026-01-16 11:00:00', '2026-01-16 11:00:00');
+
+-- ---------------------------------------------------------------------------
+-- 12. order_item 订单明细表
+-- ---------------------------------------------------------------------------
+INSERT INTO `order_item`
+  (`id`, `order_id`, `course_id`, `course_name`, `price`, `quantity`)
+VALUES
+  (1, 1, 2, 'Spring Boot 企业级实战',  199.00, 1),
+  (2, 2, 3, 'Vue 3 前端工程化实战',   159.00, 1);
+
+-- ---------------------------------------------------------------------------
+-- 13. study_record 学习记录表（同一用户同一课程仅一条）
+-- ---------------------------------------------------------------------------
+INSERT INTO `study_record`
+  (`id`, `user_id`, `course_id`, `chapter_id`, `progress`, `last_time`)
+VALUES
+  (1, 5, 1,  5,  60.00, '2026-01-18 20:15:00'),
+  (2, 5, 2, 13, 100.00, '2026-01-20 21:40:00'),
+  (3, 6, 3, 16,  35.50, '2026-01-19 19:05:00');
+
+-- ---------------------------------------------------------------------------
+-- 14. apply 上下架申请表
+--     apply_type: 1课程上架 2职位上架 3课程下架 4职位下架
+--     status: 0待审核 1通过 2驳回
+-- ---------------------------------------------------------------------------
+INSERT INTO `apply`
+  (`id`, `apply_type`, `target_id`, `applicant_id`, `reason`, `status`, `auditor_id`, `audit_comment`, `audit_time`, `create_time`)
+VALUES
+  (1, 1, 2, 2, 'Spring Boot 实战课程已完成内容制作与试讲，申请上架。', 1, 1, '内容完整，审核通过。', '2026-01-09 10:00:00', '2026-01-08 16:30:00'),
+  (2, 2, 1, 4, 'Java 后端开发工程师岗位招聘中，申请上架。',           1, 1, '资质材料齐全，审核通过。', '2026-01-10 09:00:00', '2026-01-09 17:20:00'),
+  (3, 1, 6, 3, '大模型应用开发实战课程申请上架。',                     1, 1, '审核通过。',               '2026-01-13 10:00:00', '2026-01-12 15:40:00'),
+  (4, 2, 4, 4, '大数据开发工程师岗位申请上架，急招。',                  0, NULL, NULL,                    NULL,                  '2026-01-19 10:15:00');
+
+-- ---------------------------------------------------------------------------
+-- 15. ai_interview AI 面试表（status: 0待开始 1进行中 2已完成）
+-- ---------------------------------------------------------------------------
+INSERT INTO `ai_interview`
+  (`id`, `user_id`, `job_id`, `status`, `score`, `result`, `create_time`)
+VALUES
+  (1, 5, 1, 2, 85.50,
+   '{\n  "summary": "Java 基础扎实，项目描述清晰，并发与 JVM 调优经验略显不足。",\n  "answers": [\n    "HashMap 底层为数组+链表+红黑树，扩容因子 0.75。",\n    "线程池核心参数包括核心线程数、最大线程数、队列与拒绝策略。",\n    "项目中通过 Redis 缓存热点数据，接口 P99 从 320ms 降至 90ms。"\n  ],\n  "suggestion": "建议补充 JVM 内存模型与 GC 调优的系统性准备。"\n}',
+   '2026-01-16 20:00:00'),
+  (2, 5, 6, 1, NULL, NULL, '2026-01-18 21:10:00'),
+  (3, 6, 2, 2, 78.00,
+   '{\n  "summary": "Vue 3 组合式 API 使用熟练，工程化与性能优化经验一般。",\n  "answers": [\n    "ref 用于基本类型，reactive 用于对象，解构 reactive 会丢失响应性。",\n    "组件通信可用 props/emit、provide/inject 与 Pinia。",\n    "首屏优化手段包括路由懒加载、资源预加载与依赖分包。"\n  ],\n  "suggestion": "建议补充 Vite 构建原理与打包体积分析的实战经验。"\n}',
+   '2026-01-17 20:30:00');
+
+-- ============================================================================
+-- 种子数据结束。
+-- 数据量汇总：user 8 / company 3 / course 6 / course_chapter 37 / job 6 /
+--             resume 3 / cart 3 / course_collect 4 / job_apply 5 /
+--             job_collect 3 / orders 2 / order_item 2 / study_record 3 /
+--             apply 4 / ai_interview 3
+-- ============================================================================
+
+-- ##################  3. 知识库文档（原 V3__knowledge_seed）  ##################
+
+-- ============================================================================
 -- 渡口 Ferry · 知识库种子数据（knowledge_doc）
 -- ----------------------------------------------------------------------------
 -- ⚠ 本文件内容由大语言模型（硅基流动 XingChenAGI/Xing4.0-29B）自动生成，
@@ -2198,3 +3148,52 @@ print(sanitize_input("帮我写一首关于春天的诗")) # 安全输入通过
 ## 为什么生产环境的日志和监控不可或缺？
 
 大模型应用不像传统 Web 服务，它的行为具有随机性和黑盒性。有时候模型会生成看似合理但实际错误的内容，有时候会因为上下文过长导致“幻觉”或崩溃。如果没有监控，你根本不知道哪类问题频发、哪个 Prompt 消耗了过多 Token。生产环境必须记录详细的请求耗时、Token 消耗量和错误日志，这是排查线上问题的唯一线索。只有让系统“可观测”，才能确保它在生产环境中真正可靠地跑下去。', 1, 6, 37, '18853d88dc4c15f16b70c902e8fada046f0c1d506a293cf2459e366eff1f8b2f', 0, 1);
+
+-- ##################  4. 修正 is_free（原 V4）  ##################
+
+-- ============================================================================
+-- V4：修正 is_free 与 price 自相矛盾的课程数据
+-- ----------------------------------------------------------------------------
+-- 背景：V1 的列注释写的是「0免费 1付费」，但代码与前端一直是「1免费 0付费」——
+--   * CourseServiceImpl.canStudy：isFree == 1 → 直接放行
+--   * CourseCard.vue / CourseManage.vue：course.isFree ? '免费' : '¥' + price
+--   * CourseApply.vue：isFree=1 选「免费」，isFree=0 才显示价格输入框
+-- 三处代码一致，只有 DDL 注释是反的。而 V2 的种子数据按注释填，于是出现
+--   「免费课标价 199」与「付费课标价 0」两种矛盾，接口层的表现就是：
+--   付费课人人可学（白嫖）、免费课要先购买（学不了）。
+--
+-- 这条迁移做两件事：
+--   1. 按「价格为 0 就是免费」把数据摆正（不动价格，只改标记）
+--   2. 把列注释改成与代码一致的语义，避免下一个人再按注释写反
+--
+-- 为什么不直接改 V1/V2：Flyway 记住校验和，改历史迁移会让所有已有库启动失败，
+-- 这也正是 §7.6 里那条「只许追加、不许改历史」的由来。
+-- ============================================================================
+
+UPDATE `course` SET `is_free` = 1 WHERE `price` = 0 AND `is_free` <> 1;
+UPDATE `course` SET `is_free` = 0 WHERE `price` > 0 AND `is_free` <> 0;
+
+ALTER TABLE `course`
+  MODIFY COLUMN `is_free` tinyint NOT NULL DEFAULT '0' COMMENT '1免费 0付费';
+
+-- ##################  5. 锁定种子口令（原 V5）  ##################
+
+-- ============================================================================
+-- V5：把种子账号的口令固定成可复现的值
+-- ----------------------------------------------------------------------------
+-- 为什么需要这条：V2 里的 BCrypt 哈希与文档/测试配置里的口令对不上，表现为
+-- 「新库起来后 student01 登不进」——而测试套件的 fixture 在登录失败后会去注册，
+-- 被「用户名已存在」挡回，token 变成 None，后面上百条用例一起 401。
+--
+-- 这里把 8 个种子账号的口令统一设成 123456 的 BCrypt 哈希（与 test/config.py、
+-- README 的演示账号一致）。用固定哈希而不是运行时随机生成，是为了让「新库」
+-- 在任何机器上都是同一个已知状态——迁移本身也必须可重复执行、结果确定。
+--
+-- 仅适用于演示数据。真实部署不该有这条迁移：账号口令应当在首次部署时随机生成。
+-- ============================================================================
+
+UPDATE `user` SET `password` = '$2a$10$ep/b/s9tBqPqaikDwlIS3eXP/c.QvgPJgji567R5UwQSU7B4sIT0K'
+WHERE `username` IN ('admin', 'teacher01', 'teacher02', 'company01',
+                     'student01', 'student02', 'student03', 'student04');
+
+-- ==============================  BASELINE END  ==============================

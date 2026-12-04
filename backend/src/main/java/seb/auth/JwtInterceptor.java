@@ -17,6 +17,13 @@ public class JwtInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        // 进门先清一次：preHandle 抛异常时 Spring 不会回调 afterCompletion
+        // （HandlerExecutionChain.applyPreHandle 只在 preHandle 正常返回后才推进
+        // interceptorIndex，抛异常时 triggerAfterCompletion 从 -1 起循环，一次都不执行），
+        // 本方法又在校验前就 UserContext.set，残留值会跟着线程池线程活到下一个请求。
+        // 公开接口（isPublic）不 set 也不 clear，正好是残留值的受害者，故在此兜底。
+        UserContext.clear();
+
         if ("OPTIONS".equalsIgnoreCase(request.getMethod())) return true;
 
         String path = request.getRequestURI();

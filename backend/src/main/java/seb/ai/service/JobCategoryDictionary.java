@@ -35,6 +35,9 @@ public class JobCategoryDictionary {
 
     private static final Logger log = LoggerFactory.getLogger(JobCategoryDictionary.class);
 
+    /** 配置缺省值，与 {@code @Value} 里的默认值保持一致 */
+    private static final String DEFAULT_LOCATION = "file:./config/job-category-keywords.json";
+
     /** 关键词表路径，支持 classpath: 与 file: 两种前缀 */
     @Value("${ferry.ai.job-keywords:file:./config/job-category-keywords.json}")
     private String location;
@@ -53,9 +56,19 @@ public class JobCategoryDictionary {
      */
     @PostConstruct
     public void load() {
-        Resource resource = resolve(location);
-        if (resource == null || !resource.exists()) {
-            log.error("[job-keywords] 关键词表不存在，岗位方向过滤将降级为纯语义：{}", location);
+        List<String> candidates = resolveCandidates(location);
+        Resource resource = null;
+        String picked = null;
+        for (String candidate : candidates) {
+            Resource r = resolve(candidate);
+            if (r != null && r.exists()) {
+                resource = r;
+                picked = candidate;
+                break;
+            }
+        }
+        if (resource == null) {
+            log.error("[job-keywords] 关键词表不存在，已尝试 {}，岗位方向过滤将降级为纯语义", candidates);
             return;
         }
         try (InputStream in = resource.getInputStream()) {
@@ -63,7 +76,7 @@ public class JobCategoryDictionary {
                     .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
             KeywordFile file = mapper.readValue(in, KeywordFile.class);
             if (file == null || file.keywords() == null) {
-                log.error("[job-keywords] 关键词表格式不对（缺少 keywords 数组）：{}", location);
+                log.error("[job-keywords] 关键词表格式不对（缺少 keywords 数组）：{}", picked);
                 return;
             }
             for (KeywordEntry entry : file.keywords()) {
@@ -76,10 +89,10 @@ public class JobCategoryDictionary {
                 }
                 keywords.put(entry.keyword().toLowerCase(), entry.categories());
             }
-            loadedFrom = resource.getDescription();
+            loadedFrom = picked;
             log.info("[job-keywords] 已加载 {} 条关键词，来源 {}", keywords.size(), loadedFrom);
         } catch (Exception e) {
-            log.error("[job-keywords] 关键词表解析失败，降级为纯语义：{}", location, e);
+            log.error("[job-keywords] 关键词表解析失败，降级为纯语义：{}", picked, e);
         }
     }
 
@@ -125,6 +138,29 @@ public class JobCategoryDictionary {
      * @param path 配置值，如 {@code file:/app/config/x.json} 或 {@code classpath:ai/x.json}
      * @return 资源；路径为空时返回 null
      */
+    /**
+     * 按优先级展开候选路径。
+     *
+     * <p>为什么要多两级：配置里写的是相对路径 {@code file:./config/...}，
+     * 而本地按 README 的「方式一」启动时工作目录是 {@code backend/}，{@code config/}
+     * 却在仓库根——只认配置值的话一个都找不到，现象是岗位方向过滤静默降级
+     * （界面上看不出来，只有一条 error 日志）。docker 里 compose 传的是
+     * {@code /app/config} 绝对路径，第一级就命中，这两级纯属本地兜底。
+     *
+     * @param path 配置值
+     * @return 候选路径，按优先级排列
+     */
+    private List<String> resolveCandidates(String path) {
+        String configured = (path == null || path.isBlank()) ? DEFAULT_LOCATION : path;
+        List<String> candidates = new ArrayList<>(3);
+        candidates.add(configured);
+        if (configured.startsWith("file:./")) {
+            candidates.add("file:../" + configured.substring("file:./".length()));
+        }
+        candidates.add("classpath:config/" + configured.substring(configured.lastIndexOf('/') + 1));
+        return candidates;
+    }
+
     private Resource resolve(String path) {
         if (path == null || path.isBlank()) {
             return null;

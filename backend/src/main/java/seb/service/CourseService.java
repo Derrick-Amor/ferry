@@ -7,7 +7,6 @@ import seb.vo.CourseVO;
 import seb.dto.CourseApplyDTO;
 import seb.dto.CourseQuery;
 import seb.dto.StudyProgressDTO;
-import seb.entity.Course;
 
 import java.util.List;
 import java.util.Map;
@@ -57,6 +56,22 @@ public interface CourseService {
      * @return 课程列表
      */
     List<CourseVO> myCourses(Long userId);
+
+    /**
+     * 查询当前用户（讲师 / 企业）自己发布的课程，四种状态全都要。
+     *
+     * <p>与 {@link #myCourses} 的区别：那是「我买的」，只含已上架课程；
+     * 这是「我发布的」，必须把待审核（status=0）、已下架（2）、驳回（3）都带出来，
+     * 否则申请人在审核通过前看不到自己刚提交的课程，会以为提交失败又提一遍。
+     *
+     * <p>按 {@code teacher_id} 过滤：该列由 {@link #applyList} 落库时写成申请人 userId，
+     * V1 里有外键指向 {@code user.id}。不做角色校验——非讲师调用只会得到空列表，
+     * 不存在越权读取他人数据的路径。
+     *
+     * @param userId 当前用户ID；为 null 时返回空列表
+     * @return 课程列表，按创建时间倒序；没有发布过时返回空列表而不是 null / 异常
+     */
+    List<CourseVO> myPublished(Long userId);
 
     /**
      * 查询当前用户收藏的课程，按收藏时间倒序。

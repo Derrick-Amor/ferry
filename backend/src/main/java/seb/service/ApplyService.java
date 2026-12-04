@@ -3,7 +3,6 @@ package seb.service;
 import seb.common.PageResult;
 import seb.vo.ApplyVO;
 import seb.dto.AuditDTO;
-import seb.entity.Apply;
 
 /**
  * 上下架申请业务接口：申请人查看自己的申请，管理员审核。

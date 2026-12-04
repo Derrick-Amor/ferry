@@ -2,7 +2,9 @@
 # 渡口 Ferry · Docker Compose 编排
 # ----------------------------------------------------------------------------
 # 用法：
-#   cp .env.example .env      # 填写 MYSQL_ROOT_PASSWORD / DB_PASSWORD / JWT_SECRET
+#   cp .env.example .env      # 填写 MYSQL_ROOT_PASSWORD / MYSQL_PASSWORD / JWT_SECRET
+#                             # （注意：Docker 模式不读 DB_PASSWORD，那是「方式一」连宿主机
+#                             #   MySQL 用的；容器内的业务账号固定是 ferry，口令取 MYSQL_PASSWORD）
 #   docker compose up -d --build
 #   前端 http://localhost:8088
 #
@@ -27,7 +29,7 @@ name: ferry
 services:
 
   # -------------------------------------------------------------------------
-  # MySQL 8：首次启动时自动执行 schema.sql + data.sql
+  # MySQL 8：只负责把空库建出来，结构与种子数据全部交给 backend 启动时的 Flyway
   # -------------------------------------------------------------------------
   mysql:
     image: mysql:8.0
@@ -54,7 +56,7 @@ services:
       TZ: Asia/Shanghai
     volumes:
       - mysql-data:/var/lib/mysql
-      # 建表与种子数据已交给 Flyway（backend 启动时执行 db/migration 下的 V1..V3），
+      # 建表与种子数据已交给 Flyway（backend 启动时执行 db/migration 下的 V1__ferry_schema），
       # 这里不再挂 initdb：否则新卷会先建好表，Flyway 只能走 baseline 路径，
       # 「单一真相源」就名存实亡了。mysql 容器现在只负责把空库建出来（MYSQL_DATABASE）。
     healthcheck:
@@ -127,12 +129,27 @@ services:
       DB_PASSWORD: ${MYSQL_PASSWORD:?请在 .env 中设置 MYSQL_PASSWORD}
       JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
       JWT_EXPIRE: ${JWT_EXPIRE:-86400}
-      # 启动时是否自动建向量索引（默认 true）。CI 没有模型 Key，设为 false，
-      # 否则 RedisVectorStore 初始化会调 embedding 接口探测维度直接失败。
+      # 启动时是否自动建向量索引（默认 true，保持与历史行为一致）。
+      #
+      # 为什么默认仍是 true：索引**只在** RedisVectorStore.afterPropertiesSet 里创建
+      # （schemaFields() 要调一次 embedding 探测维度，Spring AI 1.0.0 没有直接指定维度的入口）；
+      # 而 /api/admin/knowledge/rebuild 只写向量、不建索引。所以把这里改成 false，
+      # 一旦 `down -v` 清掉 ferry-redis-data，索引就再也建不出来——rebuild 会「成功」
+      # 返回 265 条向量，但检索永远 0 命中，属于最难查的那种静默故障。
+      # 因此「没有 Key 也能起来」不能靠关掉这一项，而是靠 VectorStoreConfig 里的
+      # ResilientRedisVectorStore：初始化失败只打 ERROR 日志并降级，不再让 Bean 创建失败。
+      #
+      # 无 Key 的部署可以设成 false，纯粹为了省掉启动时那次注定 401 的探测请求
+      # （不起也已经不会崩了）；配好 Key 后置回 true 并重启 backend 即可建索引。
       FERRY_AI_VECTORSTORE_INIT_SCHEMA: ${FERRY_AI_VECTORSTORE_INIT_SCHEMA:-true}
       # 向量库地址（容器内走服务名，不经过宿主机）
       REDIS_HOST: redis
       REDIS_PORT: "6379"
+      # application.properties 的 spring.data.redis.password 读的是这个变量。
+      # 当前 redis 服务没开 requirepass，默认空串即「无口令」；
+      # 但这里必须显式传下去：否则将来一旦给 Redis 加了口令，后端会在
+      # Jedis/VectorStore 初始化阶段连不上，而报错点离真正原因很远。
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
       # 大模型密钥（硅基流动），缺省为空时应用仍可启动，只是问答接口不可用
       # 缺省用占位 Key 启动（不是「空 Key 也能启动」）：Spring AI 的 OpenAiChatModel
       # 在 api-key 为空时构造期就抛错，容器起不来；占位 Key 能通过启动校验，

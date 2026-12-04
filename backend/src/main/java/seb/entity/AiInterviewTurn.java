@@ -44,7 +44,9 @@ public class AiInterviewTurn {
     private String answer;
     /** 去空白后的字数 */
     private Integer answerChars;
-    private LocalDateTime answerTime;
+    // answer_time 列仍在库里、仍由 AiInterviewTurnMapper#markAnswered 的原生 SQL 写入，
+    // 但 Java 侧从未读取它（无 getter 调用点），故不在此映射实体字段。
+    // 将来要把「作答耗时」展示到报告里时，再把字段加回来并补读取点。
     /** 仅 ask_back：AI 依据 JD 给出的回答 */
     private String aiReply;
     /** 1 参与评分 / 0 不参与（ask_back 恒 0） */

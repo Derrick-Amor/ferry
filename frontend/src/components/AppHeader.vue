@@ -26,6 +26,7 @@ async function onLogout() { await auth.logout(); router.push('/') }
         </template>
         <template v-if="auth.role === 1">
           <router-link to="/course/apply">申请课程</router-link>
+          <router-link to="/course/my-published">我的课程</router-link>
           <router-link to="/job/apply">申请职位</router-link>
           <router-link to="/job/applicants">候选人</router-link>
         </template>

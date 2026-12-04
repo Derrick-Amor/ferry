@@ -25,7 +25,10 @@ onMounted(async () => { courses.value = await mine() })
         </li>
       </ul>
     </div>
-    <div v-else class="empty">还没有已购课程，去挑一门吧</div>
+    <div v-else class="empty">
+      <p>还没有已购课程，去挑一门吧</p>
+      <button class="btn btn-primary" style="margin-top:16px" @click="router.push('/course')">去逛一逛课程</button>
+    </div>
   </div>
 </template>
 

@@ -34,6 +34,14 @@ function fmt(t) { return t ? String(t).replace('T', ' ').slice(0, 19) : '—' }
       </table>
       <Pagination :total="data.total" :page="q.page" :size="q.size" @change="change" />
     </div>
-    <div v-else class="empty">你还没有提交过申请</div>
+    <div v-else class="empty">
+      <p>你还没有提交过申请</p>
+      <p class="empty-hint">课程或职位的上架、下架申请都会汇总在这里，可以在这里查看审核结果与审核意见。</p>
+      <router-link to="/job"><button class="btn btn-primary" style="margin-top:16px">去看看职位</button></router-link>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.empty-hint { color: var(--text-dim); font-size: 13.5px; line-height: 1.7; max-width: 440px; margin: 8px auto 0; }
+</style>

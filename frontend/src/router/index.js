@@ -8,6 +8,9 @@ const routes = [
   { path: '/', component: () => import('@/views/Home.vue') },
   { path: '/course', component: () => import('@/views/course/CourseList.vue') },
   { path: '/course/apply', component: () => import('@/views/course/CourseApply.vue'), meta: { requiresAuth: true, roles: [1] } },
+  // 与 /course/apply 同属 role=1 的讲师入口，放在一起便于对照；
+  // 静态段 /my-published 的优先级高于 /course/:id，不会被当成 id
+  { path: '/course/my-published', component: () => import('@/views/course/MyPublishedCourses.vue'), meta: { requiresAuth: true, roles: [1] } },
   { path: '/course/study/:id', component: () => import('@/views/course/CourseStudy.vue'), meta: { requiresAuth: true, roles: [0] } },
   { path: '/course/:id', component: () => import('@/views/course/CourseDetail.vue') },
   { path: '/assistant', component: () => import('@/views/assistant/AssistantPage.vue'), meta: { requiresAuth: true } },

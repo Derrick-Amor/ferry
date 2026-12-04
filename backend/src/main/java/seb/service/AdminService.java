@@ -5,9 +5,6 @@ import seb.common.PageResult;
 import seb.vo.CourseVO;
 import seb.vo.JobVO;
 import seb.vo.OrderVO;
-import seb.entity.Course;
-import seb.entity.Job;
-import seb.entity.Orders;
 import seb.vo.UserVO;
 
 import java.util.Map;

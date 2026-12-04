@@ -35,6 +35,9 @@ public class JobRegionDictionary {
 
     private static final Logger log = LoggerFactory.getLogger(JobRegionDictionary.class);
 
+    /** 配置缺省值，与 {@code @Value} 里的默认值保持一致 */
+    private static final String DEFAULT_LOCATION = "file:./config/job-regions.json";
+
     /** 词典路径，支持 classpath: 与 file: 前缀 */
     @Value("${ferry.ai.job-regions:file:./config/job-regions.json}")
     private String location;
@@ -50,9 +53,19 @@ public class JobRegionDictionary {
      */
     @PostConstruct
     public void load() {
-        Resource resource = resolve(location);
-        if (resource == null || !resource.exists()) {
-            log.error("[job-regions] 地区词典不存在，省份提问将不带地点过滤：{}", location);
+        List<String> candidates = resolveCandidates(location);
+        Resource resource = null;
+        String picked = null;
+        for (String candidate : candidates) {
+            Resource r = resolve(candidate);
+            if (r != null) {
+                resource = r;
+                picked = candidate;
+                break;
+            }
+        }
+        if (resource == null) {
+            log.error("[job-regions] 地区词典不存在，已尝试 {}，省份提问将不带地点过滤", candidates);
             return;
         }
         try (InputStream in = resource.getInputStream()) {
@@ -60,7 +73,7 @@ public class JobRegionDictionary {
                     .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
             RegionFile file = mapper.readValue(in, RegionFile.class);
             if (file == null || file.regions() == null) {
-                log.error("[job-regions] 地区词典格式不对（缺少 regions 数组）：{}", location);
+                log.error("[job-regions] 地区词典格式不对（缺少 regions 数组）：{}", picked);
                 return;
             }
             for (RegionEntry entry : file.regions()) {
@@ -83,9 +96,9 @@ public class JobRegionDictionary {
                     aliasToRegion.put(key, entry.name() == null ? alias.trim() : entry.name());
                 }
             }
-            log.info("[job-regions] 已加载 {} 个地区别名，来源 {}", aliasToCities.size(), resource.getDescription());
+            log.info("[job-regions] 已加载 {} 个地区别名，来源 {}", aliasToCities.size(), picked);
         } catch (Exception e) {
-            log.error("[job-regions] 地区词典解析失败，降级为不认省份：{}", location, e);
+            log.error("[job-regions] 地区词典解析失败，降级为不认省份：{}", picked, e);
         }
     }
 
@@ -112,6 +125,29 @@ public class JobRegionDictionary {
             return null;
         }
         return new RegionHit(aliasToRegion.get(bestAlias), aliasToCities.get(bestAlias));
+    }
+
+    /**
+     * 按优先级展开候选路径。
+     *
+     * <p>为什么要多两级：配置里写的是相对路径 {@code file:./config/...}，
+     * 而本地按 README 的「方式一」启动时工作目录是 {@code backend/}，{@code config/}
+     * 却在仓库根——只认配置值的话一个都找不到，现象是省份提问静默失去地点过滤
+     * （答案可能跨省，只有一条 error 日志）。docker 里 compose 传的是
+     * {@code /app/config} 绝对路径，第一级就命中，这两级纯属本地兜底。
+     *
+     * @param path 配置值
+     * @return 候选路径，按优先级排列
+     */
+    private List<String> resolveCandidates(String path) {
+        String configured = (path == null || path.isBlank()) ? DEFAULT_LOCATION : path;
+        List<String> candidates = new ArrayList<>(3);
+        candidates.add(configured);
+        if (configured.startsWith("file:./")) {
+            candidates.add("file:../" + configured.substring("file:./".length()));
+        }
+        candidates.add("classpath:config/" + configured.substring(configured.lastIndexOf('/') + 1));
+        return candidates;
     }
 
     /**

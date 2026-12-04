@@ -12,7 +12,6 @@ import seb.entity.KnowledgeDoc;
 import seb.mapper.JobMapper;
 import seb.mapper.KnowledgeDocMapper;
 
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;

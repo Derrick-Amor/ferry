@@ -11,7 +11,6 @@ import org.springframework.web.multipart.MultipartFile;
 import jakarta.annotation.Resource;
 
 import java.util.List;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/resume")

@@ -215,7 +215,20 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalService 
             // 一段讲 Java 语法的课程正文在语义上比岗位描述更接近问题
             request.filterExpression("sourceType == " + sourceType);
         }
-        List<Document> docs = vectorStore.similaritySearch(request.build());
+        // 检索失败必须降级成「空召回」而不是抛出去：
+        // 索引没建起来时（VectorStoreConfig 的初始化失败只打日志不阻断启动），
+        // similaritySearch 会抛 JedisDataException: Unknown Index name。
+        // 冒到 controller 就是 500——等于把「容器起不来」换成「一起来、一问就 500」，
+        // 反而更难解释。空召回会让上层走「没有符合条件的资料」分支：岗位问答如实拒答，
+        // 学习答疑只丢检索资料、仍能照常生成。
+        List<Document> docs;
+        try {
+            docs = vectorStore.similaritySearch(request.build());
+        } catch (Exception e) {
+            log.error("[retrieve] 向量检索失败，本次降级为空召回"
+                    + "（索引可能未初始化，见启动日志里 [vectorstore] 那条）", e);
+            return List.of();
+        }
         if (docs == null || docs.isEmpty()) {
             return List.of();
         }
