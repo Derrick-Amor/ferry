@@ -30,7 +30,6 @@
    ```bash
    docker compose up -d --wait          # 4 容器，首次会执行 Flyway V1__ferry_schema
    docker compose ps                    # 期望 mysql/redis/backend 均 healthy
-   python test/s3/qa_retest.py          # 期望 PASS 23/23，约 90 秒
    python scripts/eval_assistant.py --user student01   # 四项指标，约 4 分钟
    ```
    接口用例要额外暴露 8080：
@@ -443,7 +442,7 @@ No value provided for placeholder: ${DB_URL}
 │   ├── src/views/                Home/Login/Course/Job/Cart/Order/Profile/admin/...
 │   ├── nginx.conf                动态 DNS 反代 + SPA 回退
 │   └── Dockerfile
-├── test/                         pytest 196 条 + selenium + perf_tests
+├── test/                         pytest 196 条接口用例（UI 自动化、压测、S3 验收脚本已于 2026-12-05 移除）
 ├── scripts/                      一次性脚本（gen_knowledge_seed.py、eval_assistant.py）
 ├── config/                       运行期可改的配置（job-category-keywords.json）
 │                                 ← 只读挂载到容器 /app/config，改完 restart 即生效
@@ -1226,6 +1225,38 @@ V4 已摆正——别按 V1 的注释理解。
 
 
 
+### 7.15 测试文档线移除（2026-12-05）
+
+作者的判断：后面还要继续改系统，等系统的问题都解决之后再统一做测试，所以先把测试这条线从作品集里摘掉。
+
+**删了什么（约 5.1 MB）**
+
+| 路径 | 大小 | 原用途 |
+|---|---|---|
+| `docs/04-测试需求分析.pdf` | 807 KB | 接口测试的书面产出 |
+| `docs/05-接口测试文档.pdf` | 881 KB | 接口用例说明 |
+| `docs/06-接口测试缺陷报告.pdf` | 666 KB | 缺陷记录 |
+| `docs/07-UI自动化缺陷报告.pdf` | 912 KB | Selenium 缺陷报告 |
+| `docs/08-性能测试报告.pdf` | 1100 KB | 压测结论 |
+| `test/ui_tests/` | 445 KB | `docs/07` 的实现 |
+| `test/perf_tests/` | 112 KB | `docs/08` 的实现（含 summary.md/csv） |
+| `test/s3/` | 160 KB | S3 面试链路验收脚本 |
+| `test/manual_verify_2026_12_02.py` | 8 KB | 头像 / 资料查重 / 收藏三条链路验收 |
+
+**保留了什么（重要）**
+- `test/test_0*.py` 9 个 + `conftest.py` + `helpers.py` + `config.py` + `pytest.ini` +
+  `data/test_case.xlsx`：**196 条接口用例，CI 的 api job 唯一执行对象**。删了 CI 立刻红，
+  而且后续改系统就没有回归网了——所以作者说"测试都删"时，这部分按工程判断留下了。
+- `docs/01~03`（需求 / 设计 / 数据库）、`docs/er-diagram/` 6 张 ER 图、`docs/images/` 5 张界面图。
+- `docs/s3/`、`docs/s4/`：是**功能设计文档**（面试怎么做、岗位问答怎么放宽），不是测试报告。
+
+**后果**
+- 本文件里仍有历史叙述提到 `qa_retest.py`、`manual_verify_*.py`、`test/ui_tests`、`test/perf_tests`
+  （行号约 33 / 549 / 573 / 626 / 763 / 1020 / 1253）。那些是当时的真实记录，但**命令已不可执行**。
+- README 的文档表与技术栈测试行已同步删掉对应条目。
+- 要取回原件：`git show aa3c136:test/ui_tests/<文件>`（AA3C136 是移除前的最后一个提交）；
+  `docs/04~08` 五份 PDF 同样在那个提交里。
+
 ## 八、已知问题（未修，别以为不存在）
 
 | 问题 | 严重度 | 位置 |
@@ -1300,7 +1331,7 @@ V4 已摆正——别按 V1 的注释理解。
 | 岗位候选枚举（有硬条件时） | `KnowledgeRetrievalServiceImpl.retrieveByCriteria` |
 | 个人资料与头像上传 | `seb/controller/UserController` 的 `PUT /info`、`POST /avatar`；文件落 `uploads/avatar/` |
 | 我的收藏（课程+职位） | `views/job/JobFavorites.vue` + `GET /api/course/my/collections`、`GET /api/job/my/collections` |
-| 收藏 / 资料 / 头像验收脚本 | `test/manual_verify_2026_12_02.py`（9 步，跑完自动恢复演示数据） |
+| ~~收藏 / 资料 / 头像验收脚本~~ | 已于 2026-12-05 移除，见 §7.15 |
 | 岗位方向词表（可改配置） | `config/job-category-keywords.json` + `seb/ai/service/JobCategoryDictionary` |
 | 岗位定时同步 | `seb/ai/service/JobKnowledgeSyncJob`（`@Scheduled`，需 `@EnableScheduling`） |
 | 检索与重排 | `seb/ai/service/impl/KnowledgeRetrievalServiceImpl`、`RerankServiceImpl` |
@@ -1315,4 +1346,4 @@ V4 已摆正——别按 V1 的注释理解。
 | S3 备用题库 | `config/interview-fallback-questions.json`（4 主题×2 题 + 3 追问模板，启动时校验） |
 | S3 前端 | `views/interview/*`、`components/InterviewStartDialog.vue`、`api/interview.js`、`utils/sse.js` |
 | S3 需求/设计/验收 | `docs/s3/prd.md`、`docs/s3/architecture.md`、`docs/s3/qa-report.md` |
-| S3 复测脚本 | `test/s3/qa_retest.py`（23 条断言，先 `docker compose up -d --build`） |
+| ~~S3 复测脚本~~ | 已于 2026-12-05 移除，见 §7.15 |

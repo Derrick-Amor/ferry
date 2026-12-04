@@ -28,7 +28,8 @@
 | 数据库 | MySQL 8.0，18 张表、35 个 CHECK 约束；结构与种子数据全部由 Flyway 管理（单条基线 `V1__ferry_schema`，2026-12-05 由原 V1~V5 合并） |
 | 鉴权 | JWT + 后端拦截器 + 前端路由守卫，三角色 RBAC（学员 / 讲师·企业 / 管理员） |
 | 构建 | Maven（含 wrapper）、npm |
-| 测试 | JUnit 5（79 条单测）、pytest（196 条接口用例，CI 每次推送都跑）、Selenium UI 自动化、自研压测脚本（`test/perf_tests/`，压测结论见 `docs/08`） |
+| 测试 | JUnit 5（79 条单测）、pytest（196 条接口用例，CI 每次推送都跑） |
+| 质量实践 | 慢 SQL 诊断、Redis 列表缓存、并发压测对比（结论：瓶颈在数据库与 CPU，虚拟线程反而慢 10%，故未启用） |
 | 部署 | Docker Compose（4 容器：mysql / redis / backend / frontend） |
 | AI | Spring AI 1.0 + 硅基流动：bge-m3 向量、bge-reranker-v2-m3 重排、Qwen2.5-7B 生成 |
 
@@ -201,7 +202,7 @@ ferry/
 ├── frontend/                     Vue 3 前端（33 个页面 + 11 个通用组件）
 ├── config/                       岗位方向词表、地区词表（只读挂载，改词只重启不重建）
 ├── test/                         196 条接口用例、UI 自动化、性能测试
-├── docs/                         需求、设计、数据库、测试报告、S3/S4 设计稿
+├── docs/                         需求、设计、数据库、S3/S4 设计稿
 └── .env.example                  环境变量清单
 ```
 
@@ -306,7 +307,7 @@ ferry/
 | `02-设计文档.pdf` | 模块划分与接口设计 |
 | `03-数据库设计.pdf` | 表结构与关系说明 |
 | `er-diagram/` | 6 张 E-R 图 |
-| `04~08` | 测试需求、接口测试、缺陷报告、性能报告 |
+| `01~03` | 需求文档、设计文档、数据库设计 |
 
 ---
 

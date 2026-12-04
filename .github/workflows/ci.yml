@@ -119,13 +119,12 @@ jobs:
       - name: 安装 pytest 依赖
         run: pip install pytest requests pandas openpyxl
 
-      # --ignore=test/ui_tests：UI 用例（Selenium）默认就被 -m "not ui" 排除，
-      # 但收集阶段仍会 import 模块，缺 selenium 会让整个收集直接中断（exit code 2）。
-      # 这里连目录一起忽略，CI 就不需要装浏览器栈。
+      # UI 自动化（test/ui_tests）已于 2026-12-05 移除，test/ 下只剩纯接口用例，
+      # 因此不再需要 --ignore，也不再需要浏览器栈。
       - name: 跑接口用例
         run: |
           set -o pipefail
-          python -m pytest test/ --ignore=test/ui_tests -q --tb=line 2>&1 | tee /tmp/pytest.log
+          python -m pytest test/ -q --tb=line 2>&1 | tee /tmp/pytest.log
 
       # 把结果写进 Step Summary：跑完之后在 Actions 页面上直接能看到挂了哪几条，
       # 不用翻几百行日志。失败时尤其有用——pytest 的 FAILED 行和断言值都在这儿。
