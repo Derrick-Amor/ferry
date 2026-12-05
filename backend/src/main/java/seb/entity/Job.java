@@ -20,6 +20,15 @@ public class Job {
     private String jobName;
     private Long companyId;
     private String companyName;
+    /**
+     * 职位的发布者（user.id）。
+     *
+     * <p>下架申请必须校验调用者是不是发布者，而 {@code company_id} 指向的
+     * company 表没有 user 关联，判不出归属，所以单独记一列。
+     * 迁移前的历史数据由 V2 回填，理论上不会为 NULL；为 NULL 时按「无主职位」处理，
+     * 任何非管理员的下架申请都会被拒。
+     */
+    private Long publisherId;
     private String jobCategory;
     private BigDecimal salaryMin;
     private BigDecimal salaryMax;

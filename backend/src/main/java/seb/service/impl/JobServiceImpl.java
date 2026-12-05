@@ -101,6 +101,10 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void collect(Long userId, Long jobId) {
+        // 先确认职位真的存在：不校验的话随便传个 id 也能往 job_collect 写进去，
+        // 收藏表会攒下一批指向不存在职位的脏行（"我的收藏"里查不到，也没人清得掉）。
+        Job job = this.getById(jobId);
+        if (job == null) throw new BusinessException("职位不存在");
         JobCollect exist = jobCollectMapper.selectOne(
                 new LambdaQueryWrapper<JobCollect>()
                         .eq(JobCollect::getUserId, userId)
@@ -123,6 +127,12 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
     public void apply(Long userId, Long jobId, Long resumeId) {
         Job job = this.getById(jobId);
         if (job == null || job.getStatus() != 1) throw new BusinessException("职位不存在或已下架");
+        // 同一用户对同一职位只投一次。这里刻意用「先查再插」而不是给 job_apply 加唯一键：
+        // 业务上「被拒后重新投递」可能还要放开，唯一键会把这条路彻底堵死。
+        Long dup = jobApplyMapper.selectCount(new LambdaQueryWrapper<JobApply>()
+                .eq(JobApply::getUserId, userId)
+                .eq(JobApply::getJobId, jobId));
+        if (dup != null && dup > 0) throw new BusinessException("您已投递过该职位");
         JobApply ja = new JobApply();
         ja.setUserId(userId);
         ja.setJobId(jobId);
@@ -141,6 +151,8 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
         job.setJobName(dto.getJobName());
         job.setCompanyId(dto.getCompanyId());
         job.setCompanyName(dto.getCompanyName());
+        // 发布职位的人就是发布者，下架申请据此校验归属，见 offline
+        job.setPublisherId(userId);
         job.setJobCategory(dto.getJobCategory());
         job.setSalaryMin(dto.getSalaryMin());
         job.setSalaryMax(dto.getSalaryMax());
@@ -295,6 +307,11 @@ public class JobServiceImpl extends ServiceImpl<JobMapper, Job> implements JobSe
     public void offline(Long userId, Long jobId, String reason) {
         Job job = this.getById(jobId);
         if (job == null) throw new BusinessException("职位不存在");
+        // 归属校验：没这一步，任意登录用户都能对别人的职位挂一条待审下架申请，
+        // 管理员在待审队列里看到的就是伪造来源的申请。
+        if (job.getPublisherId() == null || !job.getPublisherId().equals(userId)) {
+            throw new BusinessException("无权操作该职位");
+        }
         Apply apply = new Apply();
         apply.setApplyType(4);
         apply.setTargetId(jobId);

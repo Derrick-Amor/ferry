@@ -123,6 +123,10 @@ public class CourseServiceImpl extends ServiceImpl<CourseMapper, Course> impleme
 
     @Override
     public void collect(Long userId, Long courseId) {
+        // 先确认课程真的存在：不校验的话随便传个 id 也能往 course_collect 写进去，
+        // 收藏表会攒下一批指向不存在课程的脏行。
+        Course course = this.getById(courseId);
+        if (course == null) throw new BusinessException("课程不存在");
         CourseCollect exist = courseCollectMapper.selectOne(
                 new LambdaQueryWrapper<CourseCollect>()
                         .eq(CourseCollect::getUserId, userId)
@@ -296,6 +300,11 @@ public class CourseServiceImpl extends ServiceImpl<CourseMapper, Course> impleme
     public void offline(Long userId, Long courseId, String reason) {
         Course course = this.getById(courseId);
         if (course == null) throw new BusinessException("课程不存在");
+        // 归属校验：course.teacher_id 就是发布者。没这一步，任意讲师都能给别人的课程
+        // 挂一条待审下架申请，管理员看到的是伪造来源的申请。
+        if (course.getTeacherId() == null || !course.getTeacherId().equals(userId)) {
+            throw new BusinessException("无权操作该课程");
+        }
         saveApply(3, courseId, userId, reason);
     }
 
