@@ -4,10 +4,12 @@
 需要"上一步结果作为下一步输入"，Excel 单行驱动不了，所以用函数写。
 """
 
+import time
+
 import requests
 
 PAID_COURSE_ID = 2      # seed.sql 里的付费课
-JOB_ID = 1              # seed.sql 里的职位
+JOB_ID = 1              # seed.sql 里的职位（本文件的跨接口流程仍用它）
 
 
 def _h(token):
@@ -49,14 +51,54 @@ def test_create_order_removes_cart_item(base_url, tokens):
     assert not any(c["cartId"] == item["cartId"] for c in cart_after), "下单后购物车项应被删除"
 
 
+def _create_published_job(base_url, tokens, name):
+    """讲师发布一个职位并审核上架，返回 job id。
+
+    为什么要自造：重复投递去重上线后，同一个职位第二次跑「投递成功 → applyCount +1」
+    的前置就不成立了（上一跑的记录已经写进 job_apply）。自己发一个职位，
+    每次都是干净的 0 条投递记录，用例天然可重复。
+    种子职位 50 个不能动，自造的职位跑完置为已下架(2)，不进学员侧列表。
+    """
+    teacher_h, admin_h = _h(tokens["teacher"]), _h(tokens["admin"])
+    r = requests.post(f"{base_url}/api/job/applyList", headers=teacher_h, json={
+        "jobName": name, "companyName": "QA 测试公司", "jobCategory": "后端开发",
+        "salaryMin": 8000, "salaryMax": 15000, "city": "杭州",
+        "education": "本科", "experience": "1-3年", "description": "QA 流程用例自造职位",
+        "reason": "QA 流程用例",
+    }).json()
+    assert r["code"] == 200, f"提交职位上架申请应成功：{r}"
+
+    mine = requests.get(f"{base_url}/api/job/my", headers=teacher_h).json()["data"]
+    hits = [j for j in mine if j["jobName"] == name]
+    assert len(hits) == 1, f"新建职位「{name}」应在我发布的列表里出现且只出现一次，实际 {len(hits)}"
+    jid = hits[0]["id"]
+
+    pending = requests.get(f"{base_url}/api/apply/pending", headers=admin_h,
+                           params={"page": 1, "size": 200}).json()["data"]["list"]
+    ids = [a["id"] for a in pending if a["applyType"] == 2 and a["targetId"] == jid]
+    assert ids, f"待审列表里应有职位 {jid} 的上架申请"
+    audit = requests.post(f"{base_url}/api/apply/audit", headers=admin_h,
+                          json={"id": max(ids), "pass": True}).json()
+    assert audit["code"] == 200, f"审核应成功：{audit}"
+    return jid
+
+
 def test_apply_increases_job_apply_count(base_url, tokens):
-    """投递成功 → 职位 applyCount +1。"""
-    before = requests.get(f"{base_url}/api/job/{JOB_ID}").json()["data"]["applyCount"]
+    """投递成功 → 职位 applyCount +1（职位由用例自造，见 _create_published_job）。"""
+    jid = _create_published_job(base_url, tokens, f"QA-投递计数-{int(time.time())}")
+    try:
+        before = requests.get(f"{base_url}/api/job/{jid}").json()["data"]["applyCount"]
+        assert before == 0, f"前置：新职位的投递数应为 0，实际 {before}"
 
-    requests.post(f"{base_url}/api/job/apply/{JOB_ID}", headers=_h(tokens["student"]))
+        r = requests.post(f"{base_url}/api/job/apply/{jid}", headers=_h(tokens["student"])).json()
+        assert r["code"] == 200, f"投递应成功：{r}"
 
-    after = requests.get(f"{base_url}/api/job/{JOB_ID}").json()["data"]["applyCount"]
-    assert after == before + 1, f"投递后 applyCount 应 +1：投递前 {before}，投递后 {after}"
+        after = requests.get(f"{base_url}/api/job/{jid}").json()["data"]["applyCount"]
+        assert after == before + 1, f"投递后 applyCount 应 +1：投递前 {before}，投递后 {after}"
+    finally:
+        requests.put(f"{base_url}/api/admin/job/status/{jid}",
+                     headers=_h(tokens["admin"]), params={"status": 2})
+
 
 
 def test_free_course_study_increases_enroll_count(base_url, tokens):
