@@ -25,10 +25,10 @@
 |---|---|
 | 后端 | Java 21、Spring Boot 3.3.4、Spring MVC 三层架构、MyBatis-Plus 3.5.8 |
 | 前端 | Vue 3.4（`<script setup>`）、Vite 5、Pinia、Vue Router 4、Axios |
-| 数据库 | MySQL 8.0，18 张表、35 个 CHECK 约束；结构与种子数据全部由 Flyway 管理（单条基线 `V1__ferry_schema`，2026-12-05 由原 V1~V5 合并） |
+| 数据库 | MySQL 8.0，18 张表、35 个 CHECK 约束；结构与种子数据由 Flyway 管理（`V1__ferry_schema` 基线 + `V2__add_job_publisher` 增量） |
 | 鉴权 | JWT + 后端拦截器 + 前端路由守卫，三角色 RBAC（学员 / 讲师·企业 / 管理员） |
 | 构建 | Maven（含 wrapper）、npm |
-| 测试 | JUnit 5（79 条单测）、pytest（196 条接口用例，CI 每次推送都跑） |
+| 测试 | JUnit 5（79 条单测）、pytest（221 条接口用例，CI 每次推送都跑） |
 | 质量实践 | 慢 SQL 诊断、Redis 列表缓存、并发压测对比（结论：瓶颈在数据库与 CPU，虚拟线程反而慢 10%，故未启用） |
 | 部署 | Docker Compose（4 容器：mysql / redis / backend / frontend） |
 | AI | Spring AI 1.0 + 硅基流动：bge-m3 向量、bge-reranker-v2-m3 重排、Qwen2.5-7B 生成 |
@@ -48,9 +48,10 @@
 建表与种子数据都在后端启动时执行。**不要再手工导入 SQL**——
 原来 README 里那两条 `mysql < schema.sql` 已经随着迁移改造删掉了。
 
-> 2026-12-05 起迁移链只有 **一条基线** `V1__ferry_schema`：原 V1~V5 的演进（结构 → 演示数据 →
-> 知识库 → 修正 `is_free` → 锁定口令）已合并进同一次执行。此后只许追加 `V2__xxx`，**不许再改基线**——
-> Flyway 按文件全文算校验和，改一个字节就会让所有已有库 `Validate failed: checksum mismatch`。
+> 2026-12-05 起迁移链重新收敛为 **一条基线** `V1__ferry_schema`（原 V1~V5 的演进：结构 → 演示数据 →
+> 知识库 → 修正 `is_free` → 锁定口令，已合并进同一次执行）。此后只许追加增量，
+> `V2__add_job_publisher` 就是第一条。**不许再改基线**——Flyway 按文件全文算校验和，
+> 改一个字节就会让所有已有库 `Validate failed: checksum mismatch`。
 
 走 Docker 的话这一步不用管，`docker compose up -d` 会建好空库再交给 Flyway。
 
@@ -198,10 +199,10 @@ ferry/
 │   │   ├── auth/                 JWT 工具与三角色拦截器
 │   │   ├── common/               统一响应、异常、分页、列表缓存
 │   │   └── config/               数据源、MyBatis-Plus、向量库等配置
-│   └── src/main/resources/db/migration/   Flyway 单条基线 V1__ferry_schema
+│   └── src/main/resources/db/migration/   Flyway：V1 基线 + V2 增量
 ├── frontend/                     Vue 3 前端（33 个页面 + 11 个通用组件）
 ├── config/                       岗位方向词表、地区词表（只读挂载，改词只重启不重建）
-├── test/                         196 条接口用例、UI 自动化、性能测试
+├── test/                         221 条接口用例（UI 自动化与压测脚本已于 2026-12-05 移除）
 ├── docs/                         需求、设计、数据库、S3/S4 设计稿
 └── .env.example                  环境变量清单
 ```
@@ -236,9 +237,10 @@ ferry/
 | S2 智能助教 | 知识库建模、文档分块、向量检索、双范式问答（生成式 + RAG）、引用溯源、Python 评测 | ✅ 完成 |
 | S3 模拟面试 | 练习工具：动态出题、多轮追问、rubric 逐点核验 + 原文证据报告、练习与投递解耦 | ✅ 完成（端到端复测 23/23） |
 | S4 质量与性能 | JUnit 单测（79 条）、慢 SQL 诊断、Redis 列表缓存、并发压测对比 | ✅ 完成（压测结论：瓶颈在数据库与 CPU，虚拟线程反而慢 10%，未启用） |
-| S5 展示 | README 精修、演示 GIF、GitHub Actions CI | ✅ 完成（CI 三作业全绿：单测 79 / 前端构建 / 接口 196；演示 GIF 待补） |
+| S5 展示 | README 精修、GitHub Actions CI | ✅ 完成（CI 三作业全绿：单测 79 / 前端构建 / 接口 221） |
 | 交付前审计 | 登录态串号、投递事务与并发计数、分页上限、检索降级、企业端下架入口、死代码清理 | ✅ 完成（2026-12-04，详见 HANDOFF §7） |
-| 收尾 | 接口层 VO 化、出题锁换 Redis、岗位同步补偿、196 条接口用例进 CI、功能补齐与全站巡检 | ✅ 完成（2026-12-01） |
+| 缺陷修复与测试扩充 | 下架申请越权、重复投递、收藏不校验目标；面试用例迁移、业务逻辑覆盖 196→221 | ✅ 完成（2026-12-06，详见 HANDOFF §7.16） |
+| 收尾 | 接口层 VO 化、出题锁换 Redis、岗位同步补偿、接口用例进 CI、功能补齐与全站巡检 | ✅ 完成（2026-12-01） |
 
 ### 同一个入口，两种问答范式
 
