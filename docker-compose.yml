@@ -1,0 +1,220 @@
+# ============================================================================
+# 渡口 Ferry · Docker Compose 编排
+# ----------------------------------------------------------------------------
+# 用法：
+#   cp .env.example .env      # 填写 MYSQL_ROOT_PASSWORD / MYSQL_PASSWORD / JWT_SECRET
+#                             # （注意：Docker 模式不读 DB_PASSWORD，那是「方式一」连宿主机
+#                             #   MySQL 用的；容器内的业务账号固定是 ferry，口令取 MYSQL_PASSWORD）
+#   docker compose up -d --build
+#   前端 http://localhost:8088
+#
+# 四个服务：mysql（含建表与种子数据初始化） -> redis（向量库） -> backend -> frontend
+#
+# 几个刻意的设计选择，改动前请先读：
+#   1. depends_on 全部带 condition: service_healthy。
+#      普通 depends_on 只保证「启动顺序」，不保证「依赖已就绪」，
+#      后端会在 MySQL 还没准备好时连库失败退出。
+#   2. MySQL 的初始化脚本用「宿主机文件 -> 容器内 01-/02- 命名」的绑定挂载，
+#      而不是复制一份到仓库里。initdb.d 目录是按文件名字典序执行的，
+#      所以目标文件名必须带序号，否则 data.sql 可能先于 schema.sql 执行。
+#   3. 后端用独立账号 ferry 连库，而不是 root。
+#      mysql 官方镜像默认只允许 root 从 localhost 登录，
+#      容器间互连（root@'172.x.x.x'）会被拒绝（Access denied）。
+#   4. 不对外暴露 3306 与 8080：宿主机 3306 通常已被本机 MySQL 占用，
+#      8080 也常被其他项目占用。外部只需访问前端 8088，API 由 Nginx 反代。
+# ============================================================================
+
+name: ferry
+
+services:
+
+  # -------------------------------------------------------------------------
+  # MySQL 8：只负责把空库建出来，结构与种子数据全部交给 backend 启动时的 Flyway
+  # -------------------------------------------------------------------------
+  mysql:
+    image: mysql:8.0
+    container_name: ferry-mysql
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    environment:
+      # root 仅用于容器内运维与 healthcheck
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env 中设置 MYSQL_ROOT_PASSWORD}
+      # 首次启动自动建库
+      MYSQL_DATABASE: ${DB_NAME:-ferry}
+      # 业务账号（自动授予 DB_NAME 库的全部权限），避免后端用 root 连库。
+      # 这里硬编码为 ferry，刻意不读 .env 里的 DB_USER：
+      #   1) .env 的 DB_USER=root 是给「本地手动启动」连宿主机 MySQL 用的；
+      #   2) mysql 官方镜像会显式拒绝 MYSQL_USER=root 并直接退出
+      #      （"MYSQL_USER and MYSQL_PASSWORD are for configuring a regular user
+      #        and cannot be used for the root user"）。
+      MYSQL_USER: ferry
+      # 容器内业务账号的口令，与「方式一」连宿主机的 DB_PASSWORD 相互独立，
+      # 避免把本机 MySQL 的 root 口令复制进容器
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在 .env 中设置 MYSQL_PASSWORD}
+      TZ: Asia/Shanghai
+    volumes:
+      - mysql-data:/var/lib/mysql
+      # 建表与种子数据已交给 Flyway（backend 启动时执行 db/migration 下的 V1__ferry_schema），
+      # 这里不再挂 initdb：否则新卷会先建好表，Flyway 只能走 baseline 路径，
+      # 「单一真相源」就名存实亡了。mysql 容器现在只负责把空库建出来（MYSQL_DATABASE）。
+    healthcheck:
+      # $$ 是 compose 的转义，实际传给容器 shell 的是 $MYSQL_ROOT_PASSWORD
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - ferry-net
+
+  # -------------------------------------------------------------------------
+  # Redis Stack：智能助教的向量库
+  # -------------------------------------------------------------------------
+  # 必须用 redis-stack-server 而不是官方 redis 镜像：
+  # 普通 Redis 没有 RediSearch 模块，FT.CREATE / 向量检索全部不可用
+  # （spring-ai-starter-vector-store-redis 会直接报 unknown command）。
+  # 校验方式：docker exec ferry-redis redis-cli MODULE LIST 应能看到 search。
+  redis:
+    image: redis/redis-stack-server:latest
+    container_name: ferry-redis
+    restart: unless-stopped
+    # ⚠ 千万不要在这里覆盖 command。
+    # 该镜像靠 /entrypoint.sh 用 --loadmodule 逐个加载 redisearch / rejson /
+    # redisbloom 等模块；一旦把 command 改成裸 `redis-server`，模块全部不会加载，
+    # 得到一个「看起来正常、但没有 search 模块」的 Redis：
+    #   redis-cli MODULE LIST -> 空
+    #   redis-cli FT._LIST    -> ERR unknown command
+    #   后端启动时 RedisVectorStore.afterPropertiesSet 直接失败（已实测复现）。
+    # 额外启动参数统一通过 REDIS_ARGS 传，entrypoint 会把它拼到启动命令末尾。
+    environment:
+      REDIS_ARGS: "--maxmemory 512mb --maxmemory-policy allkeys-lru"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - ferry-net
+
+  # -------------------------------------------------------------------------
+  # 后端：Spring Boot 3 + Java 21
+  # -------------------------------------------------------------------------
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: ferry-backend:local
+    container_name: ferry-backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        # 等 healthcheck 通过，而不是仅仅「容器已启动」
+        condition: service_healthy
+      redis:
+        # 向量库就绪后再启动：initialize-schema=true 会在启动时建索引，
+        # Redis 没起来会直接导致 VectorStore 初始化失败
+        condition: service_healthy
+    environment:
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_NAME: ${DB_NAME:-ferry}
+      # 必须与 mysql 服务的 MYSQL_USER 一致，且不能是 root：
+      # mysql 镜像默认只允许 root 从 localhost 登录，跨容器用 root 会被拒绝
+      DB_USER: ferry
+      DB_PASSWORD: ${MYSQL_PASSWORD:?请在 .env 中设置 MYSQL_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
+      JWT_EXPIRE: ${JWT_EXPIRE:-86400}
+      # 启动时是否自动建向量索引（默认 true，保持与历史行为一致）。
+      #
+      # 为什么默认仍是 true：索引**只在** RedisVectorStore.afterPropertiesSet 里创建
+      # （schemaFields() 要调一次 embedding 探测维度，Spring AI 1.0.0 没有直接指定维度的入口）；
+      # 而 /api/admin/knowledge/rebuild 只写向量、不建索引。所以把这里改成 false，
+      # 一旦 `down -v` 清掉 ferry-redis-data，索引就再也建不出来——rebuild 会「成功」
+      # 返回 265 条向量，但检索永远 0 命中，属于最难查的那种静默故障。
+      # 因此「没有 Key 也能起来」不能靠关掉这一项，而是靠 VectorStoreConfig 里的
+      # ResilientRedisVectorStore：初始化失败只打 ERROR 日志并降级，不再让 Bean 创建失败。
+      #
+      # 无 Key 的部署可以设成 false，纯粹为了省掉启动时那次注定 401 的探测请求
+      # （不起也已经不会崩了）；配好 Key 后置回 true 并重启 backend 即可建索引。
+      FERRY_AI_VECTORSTORE_INIT_SCHEMA: ${FERRY_AI_VECTORSTORE_INIT_SCHEMA:-true}
+      # 向量库地址（容器内走服务名，不经过宿主机）
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      # application.properties 的 spring.data.redis.password 读的是这个变量。
+      # 当前 redis 服务没开 requirepass，默认空串即「无口令」；
+      # 但这里必须显式传下去：否则将来一旦给 Redis 加了口令，后端会在
+      # Jedis/VectorStore 初始化阶段连不上，而报错点离真正原因很远。
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      # 大模型密钥（硅基流动），缺省为空时应用仍可启动，只是问答接口不可用
+      # 缺省用占位 Key 启动（不是「空 Key 也能启动」）：Spring AI 的 OpenAiChatModel
+      # 在 api-key 为空时构造期就抛错，容器起不来；占位 Key 能通过启动校验，
+      # 真实调用失败后由 InterviewModelGateway 返回 null，出题走备用题库（A13 的降级路径）。
+      SILICONFLOW_API_KEY: ${SILICONFLOW_API_KEY:-sk-placeholder}
+      # 岗位方向关键词表走挂载的配置文件，改词后 restart 即生效，不用重建镜像
+      FERRY_AI_JOB_KEYWORDS: file:/app/config/job-category-keywords.json
+      # 地区词表同上：省份 → 城市集合，改完 restart 生效
+      FERRY_AI_JOB_REGIONS: file:/app/config/job-regions.json
+      # 虚拟线程开关（S4 压测用）：改这里就能在两种线程模型之间切换，
+      # 不用改代码重新构建。默认关，与历史压测基线可比。
+      FERRY_VIRTUAL_THREADS: ${FERRY_VIRTUAL_THREADS:-false}
+      TZ: Asia/Shanghai
+    volumes:
+      # 用户上传的简历落在命名卷里：容器重建不丢，也不依赖宿主机目录权限。
+      # （试过直接绑 ./backend/uploads，本地 Docker Desktop 正常，但 Linux 上
+      #   容器用户对宿主机目录没有写权限，上传直接 500，CI 当场变红。）
+      - uploads-data:/app/uploads
+      # 演示资源（章节视频 / 课程封面 / 公司 logo / 示例简历）随仓库走，只读挂载。
+      # 命名卷 down -v 会清空，而这些路径是种子数据里写死的，必须一直存在。
+      - ./backend/uploads/video:/app/uploads/video:ro
+      - ./backend/uploads/cover:/app/uploads/cover:ro
+      - ./backend/uploads/logo:/app/uploads/logo:ro
+      - ./backend/uploads/demo:/app/uploads/demo:ro
+      # 岗位关键词表（只读挂载）：把「调词」从「改代码重新构建」降级成「改文件重启」
+      - ./config:/app/config:ro
+    healthcheck:
+      # /api/course/list 是公开接口，不需要 token，适合做存活探测
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/api/course/list > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    networks:
+      - ferry-net
+
+  # -------------------------------------------------------------------------
+  # 前端：Nginx 托管静态资源 + 反代 /api 与 /uploads
+  # -------------------------------------------------------------------------
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: ferry-frontend:local
+    container_name: ferry-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      # 宿主 8088 -> 容器 80，避开常被占用的 8080
+      - "${FRONTEND_PORT:-8088}:80"
+    networks:
+      - ferry-net
+
+volumes:
+  mysql-data:
+    name: ferry-mysql-data
+  uploads-data:
+    name: ferry-uploads
+  # Redis 持久化：向量索引可重建（重灌数据即可），但保留 RDB 能避免每次重启都重算 embedding
+  redis-data:
+    name: ferry-redis-data
+
+networks:
+  ferry-net:
+    name: ferry-net
+    driver: bridge

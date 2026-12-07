@@ -1,0 +1,234 @@
+:root {
+  /* 浅色主题：浅蓝底 + 白卡片 + 深绿文字 */
+  --canopy: #e9f1ea;
+  --moss:   #ffffff;
+  --fern:   #cfe0d2;
+
+  /* 唯一强调：参考色 #A8C7FA 的深色交互档 */
+  --firefly: #4f74b8;
+  --firefly-soft: #3f619c;
+  --accent-ink: #ffffff;
+  --lichen: #16a34a;
+
+  --text:      #17301f;
+  --text-dim:  #4a6657;
+  --text-faint:#7a9384;
+
+  --glow: rgba(79,116,184,.38);
+
+  --radius: 4px;
+  --radius-card: 10px;
+
+  --shadow: 0 18px 40px rgba(23,48,31,.14);
+  --focus-ring: 0 0 0 3px var(--glow);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-text-size-adjust: 100%; }
+html, body, #app { min-height: 100%; }
+
+body {
+  font-family: "Noto Sans SC", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: var(--text);
+  line-height: 1.65;
+  background: #f8fbff;
+}
+
+/* 极光只用于首页 / 登录 / 注册：圆形光斑 + 由内到外淡出 */
+.aurora {
+  position: fixed;
+  inset: -6%;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  filter: blur(24px);
+  background: linear-gradient(180deg, #f3faff 0%, #e9f4fe 44%, #deedfe 100%);
+}
+.aurora-cloth {
+  position: absolute;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  filter: blur(26px);
+  opacity: .86;
+  will-change: transform;
+  /* 公共节奏；各色块只覆盖 animation-name / duration */
+  animation: cloth-drift-a 34s ease-in-out infinite alternate;
+}
+.aurora-cloth--mint {
+  left: -10%; top: -4%; width: 54vw;
+  background: radial-gradient(circle at 42% 38%,
+    rgba(13,148,136,.54) 0%, rgba(45,212,191,.28) 36%,
+    rgba(45,212,191,.08) 62%, transparent 78%);
+  opacity: .86;
+  animation-duration: 22s;
+}
+.aurora-cloth--sky {
+  right: -8%; top: -8%; width: 48vw;
+  background: radial-gradient(circle at 58% 35%,
+    rgba(56,189,248,.48) 0%, rgba(96,165,250,.22) 38%,
+    rgba(96,165,250,.06) 64%, transparent 80%);
+  opacity: .84;
+  animation-name: cloth-drift-b;
+  animation-duration: 23s;
+  animation-delay: -10s;
+}
+.aurora-cloth--violet {
+  right: -6%; top: 26%; width: 50vw;
+  background: radial-gradient(circle at 44% 46%,
+    rgba(139,92,246,.48) 0%, rgba(167,139,250,.22) 38%,
+    rgba(167,139,250,.06) 64%, transparent 80%);
+  opacity: .84;
+  animation-name: cloth-drift-c;
+  animation-duration: 22s;
+  animation-delay: -16s;
+}
+.aurora-cloth--blue {
+  left: 6%; bottom: -16%; width: 56vw;
+  background: radial-gradient(circle at 52% 38%,
+    rgba(59,130,246,.46) 0%, rgba(125,211,252,.20) 40%,
+    rgba(125,211,252,.05) 66%, transparent 82%);
+  opacity: .84;
+  animation-name: cloth-drift-d;
+  animation-duration: 24s;
+  animation-delay: -24s;
+}
+.aurora-cloth--white-a {
+  left: 22%; top: 12%; width: 36vw;
+  background: radial-gradient(circle, rgba(255,255,255,.94) 0%,
+    rgba(255,255,255,.48) 48%, transparent 76%);
+  opacity: .44;
+  animation: cloth-drift-white 18s ease-in-out infinite alternate;
+}
+.aurora-cloth--white-b {
+  right: 16%; bottom: 2%; width: 32vw;
+  background: radial-gradient(circle, rgba(255,255,255,.90) 0%,
+    rgba(255,255,255,.40) 50%, transparent 78%);
+  opacity: .40;
+  animation: cloth-drift-white-b 20s ease-in-out infinite alternate-reverse;
+  animation-delay: -8s;
+}
+/* 第三块白：落在左下，和蓝块叠出一块留白 */
+.aurora-cloth--white-c {
+  left: 4%; bottom: 12%; width: 30vw;
+  background: radial-gradient(circle, rgba(255,255,255,.92) 0%,
+    rgba(255,255,255,.42) 50%, transparent 78%);
+  opacity: .38;
+  animation: cloth-drift-white-c 21s ease-in-out infinite alternate-reverse;
+  animation-delay: -14s;
+}
+/* 第四块白：右上，补齐四个象限的留白 */
+.aurora-cloth--white-d {
+  right: 4%; top: 6%; width: 32vw;
+  background: radial-gradient(circle, rgba(255,255,255,.92) 0%,
+    rgba(255,255,255,.42) 50%, transparent 78%);
+  opacity: .36;
+  animation: cloth-drift-white-d 19s ease-in-out infinite alternate;
+  animation-delay: -6s;
+}
+.aurora-veil {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(62% 56% at 50% 44%,
+    rgba(255,255,255,.03) 0%, rgba(255,255,255,.01) 58%, transparent 82%);
+}
+
+@keyframes cloth-drift-a {
+  0%   { transform: translate3d(-10vw, 6vh, 0) rotate(-12deg) scale(1); }
+  18%  { transform: translate3d(14vw, -14vh, 0) rotate(9deg) scale(1.10); }
+  36%  { transform: translate3d(-4vw, 16vh, 0) rotate(-6deg) scale(1.02); }
+  58%  { transform: translate3d(52vw, 8vh, 0) rotate(14deg) scale(1.12); }
+  78%  { transform: translate3d(28vw, -18vh, 0) rotate(-10deg) scale(1.05); }
+  100% { transform: translate3d(6vw, 14vh, 0) rotate(6deg) scale(1.08); }
+}
+@keyframes cloth-drift-b {
+  0%   { transform: translate3d(10vw, -8vh, 0) rotate(8deg) scale(1.04); }
+  20%  { transform: translate3d(-18vw, 10vh, 0) rotate(-10deg) scale(1.12); }
+  42%  { transform: translate3d(-54vw, 20vh, 0) rotate(7deg) scale(1); }
+  64%  { transform: translate3d(-24vw, -16vh, 0) rotate(-12deg) scale(1.10); }
+  84%  { transform: translate3d(4vw, 6vh, 0) rotate(11deg) scale(1.06); }
+  100% { transform: translate3d(-36vw, -4vh, 0) rotate(-8deg) scale(1.08); }
+}
+@keyframes cloth-drift-c {
+  0%   { transform: translate3d(-6vw, 8vh, 0) rotate(-8deg) scale(1.06); }
+  22%  { transform: translate3d(-46vw, -14vh, 0) rotate(13deg) scale(1.14); }
+  46%  { transform: translate3d(-16vw, 20vh, 0) rotate(-5deg) scale(1); }
+  68%  { transform: translate3d(6vw, -6vh, 0) rotate(-12deg) scale(1.12); }
+  86%  { transform: translate3d(-30vw, 16vh, 0) rotate(9deg) scale(1.04); }
+  100% { transform: translate3d(-50vw, 2vh, 0) rotate(-10deg) scale(1.09); }
+}
+@keyframes cloth-drift-d {
+  0%   { transform: translate3d(-12vw, 6vh, 0) rotate(9deg) scale(1.02); }
+  22%  { transform: translate3d(12vw, -16vh, 0) rotate(-9deg) scale(1.12); }
+  44%  { transform: translate3d(50vw, 4vh, 0) rotate(7deg) scale(1); }
+  68%  { transform: translate3d(18vw, 18vh, 0) rotate(-13deg) scale(1.14); }
+  86%  { transform: translate3d(-6vw, -12vh, 0) rotate(5deg) scale(1.05); }
+  100% { transform: translate3d(34vw, 8vh, 0) rotate(11deg) scale(1.10); }
+}
+@keyframes cloth-drift-white {
+  0%   { transform: translate3d(-14vw, 6vh, 0) rotate(-14deg) scale(1); }
+  22%  { transform: translate3d(18vw, -14vh, 0) rotate(10deg) scale(1.12); }
+  46%  { transform: translate3d(44vw, 12vh, 0) rotate(-7deg) scale(1.04); }
+  70%  { transform: translate3d(6vw, 22vh, 0) rotate(12deg) scale(1.16); }
+  100% { transform: translate3d(-18vw, -10vh, 0) rotate(-5deg) scale(1.08); }
+}
+@keyframes cloth-drift-white-b {
+  0%   { transform: translate3d(14vw, -8vh, 0) rotate(11deg) scale(1.05); }
+  24%  { transform: translate3d(-24vw, 14vh, 0) rotate(-12deg) scale(1.15); }
+  50%  { transform: translate3d(-54vw, -8vh, 0) rotate(8deg) scale(1); }
+  76%  { transform: translate3d(-8vw, 18vh, 0) rotate(-9deg) scale(1.12); }
+  100% { transform: translate3d(18vw, 6vh, 0) rotate(13deg) scale(1.04); }
+}
+@keyframes cloth-drift-white-c {
+  0%   { transform: translate3d(-12vw, 10vh, 0) rotate(-9deg) scale(1.08); }
+  24%  { transform: translate3d(12vw, 20vh, 0) rotate(12deg) scale(1.16); }
+  50%  { transform: translate3d(46vw, -6vh, 0) rotate(-6deg) scale(1); }
+  76%  { transform: translate3d(10vw, -18vh, 0) rotate(10deg) scale(1.12); }
+  100% { transform: translate3d(-18vw, 8vh, 0) rotate(-12deg) scale(1.05); }
+}
+@keyframes cloth-drift-white-d {
+  0%   { transform: translate3d(8vw, -12vh, 0) rotate(8deg) scale(1.04); }
+  24%  { transform: translate3d(-16vw, 16vh, 0) rotate(-11deg) scale(1.14); }
+  50%  { transform: translate3d(-48vw, -6vh, 0) rotate(6deg) scale(1); }
+  76%  { transform: translate3d(-8vw, 20vh, 0) rotate(-9deg) scale(1.12); }
+  100% { transform: translate3d(12vw, 10vh, 0) rotate(12deg) scale(1.06); }
+}
+@keyframes hero-aurora {
+  0% { transform: translate3d(-4%, 0, 0); opacity: .45; }
+  100% { transform: translate3d(6%, 0, 0); opacity: .68; }
+}
+@keyframes hero-light-drift {
+  0% { transform: skewX(-8deg) translateX(-4%); }
+  100% { transform: skewX(-8deg) translateX(6%); }
+}
+/* 展示字体：只给标题用 */
+.font-display {
+  font-family: "Noto Serif SC", "Songti SC", "SimSun", serif;
+  font-weight: 500;
+  letter-spacing: .02em;
+}
+
+a { color: inherit; text-decoration: none; }
+h1, h2, h3, h4 { font-weight: 600; }
+
+:focus-visible { outline: 2px solid var(--firefly); outline-offset: 2px; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: #eaf2fb; }
+::-webkit-scrollbar-thumb { background: #c3d5e8; border-radius: 6px; }
+::-webkit-scrollbar-thumb:hover { background: #a9c1d9; }
+
+.app { min-height: 100vh; position: relative; isolation: isolate; }
+.app--plain { background: rgba(232, 242, 252, .42); }
+.container { width: min(1120px, 92vw); margin: 0 auto; }
+.page { padding: 28px 0 64px; }
+.page-title { font-size: 1.9rem; margin-bottom: 20px; }
+.text-muted { color: var(--text-dim); }
+
+@media (max-width: 700px) {
+  .aurora-cloth { filter: blur(38px); opacity: .72; }
+  .aurora-cloth--sky, .aurora-cloth--white-b { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "comment": [
+    "备用题库：模型两次输出都解析失败时使用，保证面试一定开得了场（P0-12 / A13）。",
+    "四个 key 必须齐全（ask_back 不走模型，不需要题库），每个 key >= 2 题，每题 3~4 个考察点、权重和 1.0。",
+    "启动时校验：缺 key / 点数越界 / 权重和不在 [0.99,1.01] -> 启动失败并打印具体位置。",
+    "question 里的 {jobCategory} 在运行期由岗位类别替换，没有岗位信息时替换为「该岗位」。"
+  ],
+  "topics": {
+    "self_intro": [
+      {
+        "question": "请用两分钟做一个自我介绍，重点讲和这个岗位最相关的一段经历。",
+        "points": [
+          { "code": "edu_bg", "point": "能说清专业、毕业时间与求职方向", "weight": 0.3 },
+          { "code": "skill_match", "point": "能举出与岗位要求对应的两项具体技能", "weight": 0.4 },
+          { "code": "motivation", "point": "能说明为什么投这个岗位而不是泛泛投递", "weight": 0.3 }
+        ]
+      },
+      {
+        "question": "用三句话介绍你自己：你是谁、你最擅长什么、你为什么适合这个岗位。",
+        "points": [
+          { "code": "who", "point": "能给出身份与当前阶段的明确说明", "weight": 0.3 },
+          { "code": "strength", "point": "能举出一个可验证的强项并带例子", "weight": 0.4 },
+          { "code": "fit", "point": "能把强项与岗位要求对上", "weight": 0.3 }
+        ]
+      }
+    ],
+    "project": [
+      {
+        "question": "挑一个你参与度最高的项目，说说你负责的那部分是怎么设计和落地的。",
+        "points": [
+          { "code": "role", "point": "能说清自己在项目中的具体职责边界", "weight": 0.3 },
+          { "code": "design", "point": "能讲出一个关键技术选型及其取舍理由", "weight": 0.4 },
+          { "code": "result", "point": "能给出可量化的结果或上线后的反馈", "weight": 0.3 }
+        ]
+      },
+      {
+        "question": "项目里遇到最难的一个问题是什么？你是怎么定位并解决的？",
+        "points": [
+          { "code": "symptom", "point": "能描述清楚故障现象与影响范围", "weight": 0.3 },
+          { "code": "diagnose", "point": "能说出至少一种定位手段（日志/抓包/复现）", "weight": 0.4 },
+          { "code": "fix", "point": "能说明修复方案与之后的预防措施", "weight": 0.3 }
+        ]
+      }
+    ],
+    "tech": [
+      {
+        "question": "说说你项目里数据库索引是怎么设计的，有没有遇到过索引失效？",
+        "points": [
+          { "code": "design", "point": "能说明联合索引的字段顺序依据", "weight": 0.35 },
+          { "code": "invalid", "point": "能举出至少两种索引失效的场景", "weight": 0.35 },
+          { "code": "explain", "point": "能说出用 EXPLAIN 验证的方法", "weight": 0.3 }
+        ]
+      },
+      {
+        "question": "如果接口响应突然从 100ms 涨到 2s，你会按什么顺序排查？",
+        "points": [
+          { "code": "observe", "point": "能先看监控与日志定位到具体环节", "weight": 0.3 },
+          { "code": "layers", "point": "能按 网关/应用/缓存/数据库 分层排除", "weight": 0.4 },
+          { "code": "verify", "point": "能给出验证手段（压测/慢查询/火焰图）", "weight": 0.3 }
+        ]
+      }
+    ],
+    "match": [
+      {
+        "question": "这个岗位要求 {jobCategory} 相关经验，你觉得你哪段经历最能迁移过来？",
+        "points": [
+          { "code": "jd_word", "point": "能引用岗位要求里的具体职责或技术词", "weight": 0.4 },
+          { "code": "evidence", "point": "能举出一段对应得上的真实经历", "weight": 0.35 },
+          { "code": "gap", "point": "能诚实说明差距并给出补齐计划", "weight": 0.25 }
+        ]
+      },
+      {
+        "question": "如果入职，你前三个月打算怎么上手？",
+        "points": [
+          { "code": "first_week", "point": "能说出第一周的信息获取方式", "weight": 0.3 },
+          { "code": "milestone", "point": "能给出可交付的阶段目标", "weight": 0.4 },
+          { "code": "ask", "point": "能说明需要什么支持与如何求助", "weight": 0.3 }
+        ]
+      }
+    ]
+  },
+  "followupTemplates": [
+    {
+      "question": "你刚才提到「%s」，能具体说说你当时是怎么做的、结果怎么样吗？",
+      "points": [
+        { "code": "detail", "point": "能补充具体做法而不是重复结论", "weight": 0.4 },
+        { "code": "result", "point": "能给出结果或数据", "weight": 0.35 },
+        { "code": "reflect", "point": "能说明当时的取舍或复盘", "weight": 0.25 }
+      ]
+    },
+    {
+      "question": "关于「%s」这部分，如果重来一次你会怎么改？",
+      "points": [
+        { "code": "problem", "point": "能指出原方案的具体问题", "weight": 0.4 },
+        { "code": "alternative", "point": "能给出替代方案并说理由", "weight": 0.35 },
+        { "code": "tradeoff", "point": "能比较两种方案的代价", "weight": 0.25 }
+      ]
+    },
+    {
+      "question": "你提到了「%s」，这个选择在当时有哪些约束？如果不选它还有别的办法吗？",
+      "points": [
+        { "code": "constraint", "point": "能说清当时的时间或资源约束", "weight": 0.35 },
+        { "code": "alternative", "point": "能给出至少一个替代方案", "weight": 0.4 },
+        { "code": "why", "point": "能说明最终选它的核心理由", "weight": 0.25 }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+# 本地开发 / 跑接口测试用的覆盖文件。
+#
+# 主 compose 刻意不暴露 8080（宿主机上这个端口太容易被别的项目占），
+# 但 `test/` 下的 pytest 套件是直连 http://localhost:8080 的，
+# 所以跑那套用例时把它叠上来：
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+#   pytest test/
+#
+# 只绑 127.0.0.1，不对局域网开放：测试用的后端不需要被外部访问。
+#
+# 跑完想回到「只暴露 8088」的正常形态：
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml down
+#   docker compose up -d
+services:
+  backend:
+    ports:
+      - "127.0.0.1:8080:8080"

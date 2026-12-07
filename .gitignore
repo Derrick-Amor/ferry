@@ -1,0 +1,65 @@
+# ===== 依赖与虚拟环境 =====
+node_modules/
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+
+# ===== 构建产物 =====
+target/
+dist/
+build/
+*.jar
+*.war
+*.class
+!**/mvn/wrapper/maven-wrapper.jar
+
+# ===== IDE 与系统 =====
+.idea/
+*.iml
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# ===== 密钥与本机配置（绝不入库）=====
+.env
+.env.*
+!.env.example
+*.local.properties
+application-local.properties
+application-prod.properties
+
+# ===== 运行时数据 =====
+**/uploads/*
+!**/uploads/.gitkeep
+# 演示资源要随仓库走，否则新环境拉下来满屏坏图 / 学习页坏链接。
+# 只放行这四个目录，用户真实上传的文件仍然被忽略。
+!**/uploads/video/
+!**/uploads/video/*.mp4
+!**/uploads/cover/
+!**/uploads/cover/*.png
+!**/uploads/logo/
+!**/uploads/logo/*.png
+!**/uploads/demo/
+!**/uploads/demo/*.pdf
+logs/
+*.log
+
+# ===== 压测原始结果（体积大，仅保留汇总）=====
+test/perf_tests/results/**
+!test/perf_tests/results/summary.md
+!test/perf_tests/results/summary.csv
+
+# ===== 临时目录 =====
+tmp/
+temp/
+.cache/
+
+# ===== AI 协作工作区的本地记忆 =====
+# .workbuddy/ 存的是协作过程记录（日志、交接），属于本地工作状态，
+# 不是项目产物，不入库
+.workbuddy/
