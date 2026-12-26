@@ -49,7 +49,7 @@
 | 构建  | Maven（含 wrapper）、npm                                                     |
 | 测试  | JUnit 5（140 条单测）；GitHub Actions 跑单测与前端构建                                 |
 | 部署  | Docker Compose（mysql / redis / backend / frontend 四容器）                   |
-| AI  | Spring AI 1.0 + 硅基流动：bge-m3 向量、bge-reranker-v2-m3 重排、Qwen2.5-7B 生成       |
+| AI  | Spring AI 1.0 + 硅基流动：bge-m3 向量、bge-reranker-v2-m3 重排、GLM-4-9B 生成         |
 
 ***
 

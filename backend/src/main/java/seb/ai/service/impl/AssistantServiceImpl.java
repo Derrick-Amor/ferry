@@ -125,7 +125,7 @@ public class AssistantServiceImpl implements AssistantService {
     @Value("${ferry.ai.reject-vector-threshold:0.55}")
     private double rejectVectorThreshold;
 
-    @Value("${ferry.ai.chat-model:Qwen/Qwen2.5-7B-Instruct}")
+    @Value("${ferry.ai.chat-model:THUDM/GLM-4-9B-0414}")
     private String chatModel;
 
     /** 单次提问的字符上限。不是产品限制，是模型上下文决定的保护线 */

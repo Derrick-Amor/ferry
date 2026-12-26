@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * event: citations   {"citations":[...],"rejected":false,"hitCount":4}
  * event: delta       {"text":"多"}
  * event: delta       {"text":"态"}
- * event: done        {"elapsedMs":2431,"model":"Qwen/Qwen2.5-7B-Instruct","hitCount":4,"rejected":false}
+ * event: done        {"elapsedMs":2431,"model":"THUDM/GLM-4-9B-0414","hitCount":4,"rejected":false}
  * event: error       {"message":"回答生成失败，请稍后再试。"}
  * </pre>
  *
